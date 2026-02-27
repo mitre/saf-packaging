@@ -132,6 +132,40 @@ sudo heimdall-server-setup --skip-db
 sudo heimdall-server-db-setup
 ```
 
+## PostgreSQL Security
+
+### Local Database (default)
+
+The setup script automatically configures PostgreSQL with:
+
+- **scram-sha-256** password authentication (not md5 or trust)
+- Password-authenticated connections for the `heimdall-server-production` database
+  in `pg_hba.conf`
+- `password_encryption = scram-sha-256` in `postgresql.conf`
+- Peer authentication retained for the `postgres` superuser (admin tasks only)
+- Verification that the database role password is stored as SCRAM-SHA-256
+  (setup exits with an error if not)
+
+### External Database (RDS, Azure DB, etc.)
+
+When using an external database, ensure:
+
+- TLS is enabled for all connections (`sslmode=require` or `verify-full`)
+- The database user has minimal privileges (CONNECT, CREATE on the target database)
+- Network access is restricted to the Heimdall server's IP/subnet
+- Password meets your organization's complexity requirements
+
+Configure external database in `/etc/heimdall-server/backend.env`:
+
+```
+DATABASE_HOST=your-rds-endpoint.region.rds.amazonaws.com
+DATABASE_PORT=5432
+DATABASE_USERNAME=heimdall
+DATABASE_PASSWORD=<strong-password>
+DATABASE_NAME=heimdall-server-production
+DATABASE_SSL=true
+```
+
 ## Initial Login
 
 After setup completes, the admin credentials are printed to the terminal:
@@ -284,6 +318,44 @@ Caddy's internal CA root cert is at:
 /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
 ```
 Import this into client trust stores to avoid browser warnings.
+
+### Private Hostname Deployments
+
+When using a private hostname (e.g., `heimdall.internal`, `heimdall.local`), clients
+must be able to resolve the hostname. Options:
+
+#### Option 1: DNS (recommended)
+Add an A record in your internal DNS pointing the hostname to the server IP.
+
+#### Option 2: Client /etc/hosts
+Add to each client's `/etc/hosts`:
+```
+192.168.1.100  heimdall.internal
+```
+
+#### Option 3: Use IP directly
+Re-run setup with the server IP:
+```bash
+sudo heimdall-server-setup --external-url https://192.168.1.100 --skip-db
+```
+This generates a self-signed certificate with the IP as SAN.
+
+#### Trusting the Caddy Internal CA
+
+For private hostname deployments, Caddy uses its internal CA. Import the root
+certificate into client browsers:
+
+```bash
+# Copy from server
+scp server:/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+
+# Import into system trust store (RHEL/Fedora)
+sudo cp caddy-root.crt /etc/pki/ca-trust/source/anchors/
+sudo update-ca-trust
+
+# macOS
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain caddy-root.crt
+```
 
 Self-signed certs (IP-based) are stored at:
 ```

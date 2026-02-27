@@ -104,6 +104,27 @@ if [[ ! -f "${PG_DATA_DIR}/PG_VERSION" ]]; then
   fi
 fi
 
+# Harden pg_hba.conf: use scram-sha-256 for local app connections
+PG_HBA="${PG_DATA_DIR}/pg_hba.conf"
+if [[ -f "${PG_HBA}" ]]; then
+  # Keep peer for the postgres superuser (needed for admin tasks)
+  # Add a specific entry for the heimdall database requiring password auth
+  if ! grep -q "heimdall-server-production" "${PG_HBA}" 2>/dev/null; then
+    # Insert after the header comment line: require password auth for heimdall DB
+    sed -i '/^# TYPE/a # Heimdall: require password authentication\nhost    heimdall-server-production    all    127.0.0.1/32    scram-sha-256\nhost    heimdall-server-production    all    ::1/128         scram-sha-256' "${PG_HBA}"
+    echo "  pg_hba.conf: scram-sha-256 for heimdall DB connections"
+  fi
+fi
+
+# Ensure scram-sha-256 is the default password encryption
+PG_CONF="${PG_DATA_DIR}/postgresql.conf"
+if [[ -f "${PG_CONF}" ]]; then
+  if ! grep -q "^password_encryption = scram-sha-256" "${PG_CONF}" 2>/dev/null; then
+    echo "password_encryption = scram-sha-256" >> "${PG_CONF}"
+    echo "  postgresql.conf: password_encryption = scram-sha-256"
+  fi
+fi
+
 if command -v systemctl >/dev/null 2>&1; then
   systemctl enable "${PG_SERVICE}" >/dev/null 2>&1 || true
   systemctl start "${PG_SERVICE}" >/dev/null 2>&1 || true
