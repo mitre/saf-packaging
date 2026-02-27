@@ -1,0 +1,37 @@
+# Build artifacts
+*.rpm
+*.srpm
+*.src.rpm
+*.deb
+*.apk
+*.tar.gz
+
+# Build directories
+dist/
+BUILD/
+BUILDROOT/
+RPMS/
+SRPMS/
+SOURCES/
+rpmbuild/
+output/
+
+# GPG private keys (public key is committed)
+*.gpg
+*.asc
+!keys/RPM-GPG-KEY-SAF-MITRE
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor files
+*.swp
+*.swo
+*~
+
+# Generated profile specs
+profiles/generated/
+
+# Temp files
+/tmp/
