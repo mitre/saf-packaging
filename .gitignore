@@ -35,3 +35,10 @@ profiles/generated/
 
 # Temp files
 /tmp/
+
+# Go binaries
+heimdall-cli/heimdall-cli
+
+# Dolt database files (added by bd init)
+.dolt/
+*.db
