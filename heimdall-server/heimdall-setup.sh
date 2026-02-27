@@ -248,21 +248,20 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
       if [[ -n "${TLS_CERT}" && -n "${TLS_KEY}" ]]; then
         # BYO certificate from corporate PKI
         sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
-        sed -i "s|tls internal|tls ${TLS_CERT} ${TLS_KEY}|" "${CADDYFILE_DST}"
+        sed -i "/reverse_proxy/i\\\\ttls ${TLS_CERT} ${TLS_KEY}" "${CADDYFILE_DST}"
         echo "  Caddy: configured with provided certificate"
         echo "    Cert: ${TLS_CERT}"
         echo "    Key:  ${TLS_KEY}"
       elif [[ -n "${EXTERNAL_HOST}" && ! "${EXTERNAL_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        # Real hostname — remove "tls internal" so Caddy uses its default behavior:
-        #   Internet reachable → automatic Let's Encrypt via ACME
-        #   No internet → falls back to internal CA automatically
+        # Real hostname — Caddy auto-detects the right TLS strategy:
+        #   Public DNS → Let's Encrypt via ACME
+        #   Private (.internal, .local, no public DNS) → internal CA
         sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
-        sed -i '/tls internal/d' "${CADDYFILE_DST}"
         echo "  Caddy: configured for ${EXTERNAL_HOST}"
-        echo "    Internet reachable → automatic Let's Encrypt certificate"
-        echo "    Air-gapped → Caddy internal CA (import root.crt into browsers)"
+        echo "    Public DNS → automatic Let's Encrypt certificate"
+        echo "    Private hostname → Caddy internal CA (import root.crt into browsers)"
       else
-        # IP-based — Caddy's internal CA can't issue certs for IPs.
+        # IP-based — Caddy can't issue certs for bare IPs.
         # Generate a self-signed cert with the IP as SAN.
         mkdir -p "${CERT_DIR}"
         if [[ ! -f "${CERT_DIR}/server.crt" ]]; then
@@ -277,7 +276,7 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
           chown root:caddy "${CERT_DIR}/server.key" 2>/dev/null || true
           echo "  Generated self-signed cert for ${EXTERNAL_HOST}"
         fi
-        sed -i "s|tls internal|tls ${CERT_DIR}/server.crt ${CERT_DIR}/server.key|" "${CADDYFILE_DST}"
+        sed -i "/reverse_proxy/i\\\\ttls ${CERT_DIR}/server.crt ${CERT_DIR}/server.key" "${CADDYFILE_DST}"
         echo "  Caddy: configured with self-signed cert (IP-based deployment)"
       fi
 
