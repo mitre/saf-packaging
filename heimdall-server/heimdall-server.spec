@@ -1,6 +1,6 @@
 Name:           heimdall-server
 Version:        2.12.6
-Release:        8%{?dist}
+Release:        9%{?dist}
 Summary:        Heimdall server for security result persistence and review
 
 License:        Apache-2.0
@@ -258,6 +258,19 @@ fi
 %{_sysconfdir}/bash_completion.d/heimdall-cli
 
 %changelog
+* Thu Feb 27 2026 Heimdall Maintainers <saf@mitre.org> - 2.12.6-9
+- Fix Caddy TLS for private hostnames: add "tls internal" explicitly.
+  Caddy does NOT auto-detect private hostnames (.internal, .local, .lan,
+  .corp, .localdomain, .home.arpa, .private, .test, single-label) — it
+  tries Let's Encrypt ACME and fails. Setup script now detects these
+  patterns and configures Caddy's internal CA automatically.
+- Add --external-url, --tls-cert, --tls-key, --skip-tls flags to setup
+  script for enterprise deployments (load balancer, corporate PKI, existing
+  reverse proxy).
+- Fix code review findings: remove local keyword outside functions, fix
+  duplicate EXTERNAL_URL appends, add semanage -m fallback for reruns,
+  skip --tls-cert validation when --skip-tls is set.
+
 * Thu Feb 27 2026 Heimdall Maintainers <saf@mitre.org> - 2.12.6-8
 - Add Caddy TLS reverse proxy support (Recommends: caddy, Caddyfile template).
 - Setup script adds TLS/proxy step: Caddy config, EXTERNAL_URL, internal CA.

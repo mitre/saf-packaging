@@ -253,13 +253,26 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
         echo "    Cert: ${TLS_CERT}"
         echo "    Key:  ${TLS_KEY}"
       elif [[ -n "${EXTERNAL_HOST}" && ! "${EXTERNAL_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        # Real hostname — Caddy auto-detects the right TLS strategy:
-        #   Public DNS → Let's Encrypt via ACME
-        #   Private (.internal, .local, no public DNS) → internal CA
-        sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
-        echo "  Caddy: configured for ${EXTERNAL_HOST}"
-        echo "    Public DNS → automatic Let's Encrypt certificate"
-        echo "    Private hostname → Caddy internal CA (import root.crt into browsers)"
+        # Real hostname — determine if public or private
+        #
+        # Private hostnames need explicit "tls internal" — Caddy does NOT
+        # auto-detect these and will fail trying Let's Encrypt ACME instead.
+        # Patterns: .internal, .local, .lan, .localdomain, .home.arpa,
+        #           .corp, .private, .test, single-label (no dots)
+        if [[ "${EXTERNAL_HOST}" =~ \.(internal|local|lan|localdomain|home\.arpa|corp|private|test)$ ]] || \
+           [[ ! "${EXTERNAL_HOST}" =~ \. ]]; then
+          # Keep :443 (accepts any hostname/IP) — private hostnames aren't
+          # resolvable from outside, so Caddy must accept all connections.
+          sed -i "/reverse_proxy/i\\\\ttls internal" "${CADDYFILE_DST}"
+          echo "  Caddy: private hostname detected — using internal CA"
+          echo "    Import root CA into browsers to avoid warnings:"
+          echo "    /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+        else
+          # Public hostname — Caddy uses Let's Encrypt ACME automatically.
+          # Replace :443 with hostname so Caddy gets the right cert.
+          sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
+          echo "  Caddy: public hostname — automatic Let's Encrypt certificate"
+        fi
       else
         # IP-based — Caddy can't issue certs for bare IPs.
         # Generate a self-signed cert with the IP as SAN.

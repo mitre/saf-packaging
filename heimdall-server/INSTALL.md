@@ -273,8 +273,9 @@ sudo heimdall-server-setup --skip-db
 
 | Scenario | What happens |
 |---|---|
-| **Hostname with internet** | Caddy auto-provisions Let's Encrypt certs |
-| **Hostname, air-gapped** | Caddy uses its internal CA (`tls internal`) |
+| **Public hostname** (e.g., `heimdall.agency.mil`) | Caddy auto-provisions Let's Encrypt certs |
+| **Private hostname** (`.internal`, `.local`, `.lan`, etc.) | Setup adds `tls internal` — Caddy issues cert from its internal CA |
+| **Air-gapped** (private hostname, no internet) | Same as above — internal CA works without internet |
 | **IP address** | Setup generates a self-signed cert with IP SAN |
 | **BYO cert** | Edit Caddyfile: `tls /path/to/cert.pem /path/to/key.pem` |
 
