@@ -1,0 +1,63 @@
+# Registry of InSpec profiles to package as RPMs.
+# Versions are approximate placeholders — verify against GitHub releases.
+
+profiles:
+  - repo: mitre/redhat-enterprise-linux-7-stig-baseline
+    package: saf-profile-rhel7-stig
+    version: "3.4.0"
+    summary: "RHEL 7 STIG InSpec Profile"
+    group: rhel
+
+  - repo: mitre/redhat-enterprise-linux-8-stig-baseline
+    package: saf-profile-rhel8-stig
+    version: "1.14.0"
+    summary: "RHEL 8 STIG InSpec Profile"
+    group: rhel
+
+  - repo: mitre/redhat-enterprise-linux-9-stig-baseline
+    package: saf-profile-rhel9-stig
+    version: "1.4.0"
+    summary: "RHEL 9 STIG InSpec Profile"
+    group: rhel
+
+  - repo: mitre/canonical-ubuntu-20.04-lts-stig-baseline
+    package: saf-profile-ubuntu2004-stig
+    version: "3.0.0"
+    summary: "Ubuntu 20.04 STIG InSpec Profile"
+    group: linux
+
+  - repo: mitre/canonical-ubuntu-22.04-lts-stig-baseline
+    package: saf-profile-ubuntu2204-stig
+    version: "2.0.0"
+    summary: "Ubuntu 22.04 STIG InSpec Profile"
+    group: linux
+
+  - repo: mitre/microsoft-windows-10-stig-baseline
+    package: saf-profile-windows10-stig
+    version: "2.4.0"
+    summary: "Windows 10 STIG InSpec Profile"
+    group: windows
+
+  - repo: mitre/microsoft-windows-server-2019-stig-baseline
+    package: saf-profile-windows-server-2019-stig
+    version: "2.8.0"
+    summary: "Windows Server 2019 STIG InSpec Profile"
+    group: windows
+
+  - repo: mitre/aws-foundations-cis-baseline
+    package: saf-profile-aws-foundations-cis
+    version: "2.1.0"
+    summary: "AWS Foundations CIS InSpec Profile"
+    group: cloud
+
+  - repo: mitre/postgresql-stig-baseline
+    package: saf-profile-postgresql-stig
+    version: "2.6.0"
+    summary: "PostgreSQL STIG InSpec Profile"
+    group: database
+
+  - repo: mitre/oracle-database-19c-stig-baseline
+    package: saf-profile-oracle-database-19c-stig
+    version: "1.2.0"
+    summary: "Oracle Database 19c STIG InSpec Profile"
+    group: database

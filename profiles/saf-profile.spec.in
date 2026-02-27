@@ -1,0 +1,33 @@
+Name:           @@PACKAGE@@
+Version:        @@VERSION@@
+Release:        1%{?dist}
+Summary:        @@SUMMARY@@
+License:        Apache-2.0
+URL:            https://github.com/@@REPO@@
+Source0:        @@SOURCE_URL@@
+BuildArch:      noarch
+
+%description
+@@SUMMARY@@
+
+This package installs the InSpec profile files to
+/usr/share/inspec/profiles/@@PACKAGE@@/ for use with
+MITRE SAF CLI or Chef InSpec.
+
+%prep
+%setup -q -n %{name}-%{version}
+
+%build
+# Nothing to build — profile is data files only.
+
+%install
+install -d -m 0755 %{buildroot}/usr/share/inspec/profiles/%{name}
+cp -a . %{buildroot}/usr/share/inspec/profiles/%{name}/
+
+%files
+%dir /usr/share/inspec/profiles/%{name}
+/usr/share/inspec/profiles/%{name}/*
+
+%changelog
+* %(date "+%%a %%b %%d %%Y") SAF Team <saf@mitre.org> - %{version}-%{release}
+- Initial RPM package
