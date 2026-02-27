@@ -12,8 +12,9 @@ Usage: heimdall-configure [--interactive|--non-interactive]
 Configure /etc/heimdall-server/backend.env with connection settings and
 secrets.  Missing secrets are always auto-generated.
 
-  --interactive      Prompt for values (requires a TTY).
-  --non-interactive  Accept all defaults / auto-generate everything.
+  --interactive        Prompt for values (requires a TTY).
+  --non-interactive    Accept all defaults / auto-generate everything.
+  --external-url URL   Pre-set the EXTERNAL_URL value (skip prompt).
 
 Without flags the default is --non-interactive (safe for scripted use).
 EOF

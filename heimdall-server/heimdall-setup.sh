@@ -109,8 +109,8 @@ if [[ "${EUID}" -ne 0 ]]; then
   exit 1
 fi
 
-# Validate --tls-cert and --tls-key (must be provided together)
-if [[ -n "${TLS_CERT}" || -n "${TLS_KEY}" ]]; then
+# Validate --tls-cert and --tls-key (must be provided together, ignored with --skip-tls)
+if [[ "${SKIP_TLS}" -eq 0 && ( -n "${TLS_CERT}" || -n "${TLS_KEY}" ) ]]; then
   if [[ -z "${TLS_CERT}" || -z "${TLS_KEY}" ]]; then
     echo "--tls-cert and --tls-key must be provided together." >&2
     exit 64
@@ -232,8 +232,8 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
 
     if [[ -z "${EXTERNAL_URL}" ]]; then
       EXTERNAL_URL="https://${HOSTNAME_GUESS}"
-      # Write EXTERNAL_URL to env file
-      echo "EXTERNAL_URL=\"${EXTERNAL_URL}\"" >> "${ENV_FILE}"
+      # Update EXTERNAL_URL in env file (configure.sh already wrote the key)
+      sed -i "s|^EXTERNAL_URL=.*|EXTERNAL_URL=\"${EXTERNAL_URL}\"|" "${ENV_FILE}"
       echo "  Set EXTERNAL_URL=${EXTERNAL_URL}"
     fi
 
@@ -280,7 +280,6 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
 
       # Detect and warn about existing reverse proxies on 443
       if command -v ss >/dev/null 2>&1; then
-        local existing_443
         existing_443="$(ss -tlnp 2>/dev/null | grep ':443 ' | grep -v caddy || true)"
         if [[ -n "${existing_443}" ]]; then
           echo ""
@@ -310,12 +309,15 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
     fi
   else
     echo "  Caddy not installed — skipping TLS proxy setup."
+    if [[ -n "${TLS_CERT}" ]]; then
+      echo "  WARNING: --tls-cert and --tls-key were provided but Caddy is not installed."
+      echo "  Install Caddy first, then re-run setup."
+    fi
     echo ""
     # Offer to install EPEL + Caddy
     if command -v dnf >/dev/null 2>&1; then
       if [[ ! -f /etc/yum.repos.d/epel.repo ]]; then
         echo "  EPEL repository not found. Install EPEL and Caddy with:"
-        local el_ver
         el_ver="$(rpm -E '%{?rhel}' 2>/dev/null || echo 9)"
         echo "    sudo dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-${el_ver}.noarch.rpm"
         echo "    sudo dnf install -y caddy"
@@ -342,7 +344,8 @@ echo "=== Step 5/6: Security policies ==="
 # is disabled — semanage/restorecon just no-op.
 if command -v semanage >/dev/null 2>&1; then
   # Register the app port (3000 for direct, or custom)
-  semanage port -a -t heimdall_server_port_t -p tcp 3000 2>/dev/null || true
+  semanage port -a -t heimdall_server_port_t -p tcp 3000 2>/dev/null || \
+    semanage port -m -t heimdall_server_port_t -p tcp 3000 2>/dev/null || true
   if [[ "${PORT}" != "3000" ]]; then
     semanage port -a -t heimdall_server_port_t -p tcp "${PORT}" 2>/dev/null || \
       semanage port -m -t heimdall_server_port_t -p tcp "${PORT}" 2>/dev/null || true
