@@ -267,6 +267,11 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
           echo "  Caddy: private hostname detected — using internal CA"
           echo "    Import root CA into browsers to avoid warnings:"
           echo "    /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+          echo ""
+          echo "    For IP-based access, add to client /etc/hosts:"
+          echo "    <server-ip>  ${EXTERNAL_HOST}"
+          echo ""
+          echo "    Or re-run with IP: sudo heimdall-server-setup --external-url https://<server-ip>"
         else
           # Public hostname — Caddy uses Let's Encrypt ACME automatically.
           # Replace :443 with hostname so Caddy gets the right cert.
@@ -331,13 +336,18 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
     echo ""
     # Offer to install EPEL + Caddy
     if command -v dnf >/dev/null 2>&1; then
-      if [[ ! -f /etc/yum.repos.d/epel.repo ]]; then
+      # Detect OS: Fedora doesn't need EPEL, RHEL/derivatives do
+      if grep -qi fedora /etc/os-release 2>/dev/null; then
+        echo "  Install Caddy with: sudo dnf install -y caddy"
+      elif rpm -q epel-release >/dev/null 2>&1; then
+        echo "  Install Caddy with: sudo dnf install -y caddy"
+      else
+        # Detect EL major version from os-release (more reliable than rpm -E)
+        el_ver="$(. /etc/os-release 2>/dev/null && echo "${VERSION_ID%%.*}")"
+        el_ver="${el_ver:-9}"
         echo "  EPEL repository not found. Install EPEL and Caddy with:"
-        el_ver="$(rpm -E '%{?rhel}' 2>/dev/null || echo 9)"
         echo "    sudo dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-${el_ver}.noarch.rpm"
         echo "    sudo dnf install -y caddy"
-      else
-        echo "  Install Caddy with: sudo dnf install -y caddy"
       fi
     fi
     echo "  Then re-run: sudo heimdall-server-setup --skip-db"
@@ -410,6 +420,30 @@ if command -v firewall-cmd >/dev/null 2>&1; then
 else
   echo "  firewalld: not installed (skipped)"
 fi
+
+# --- File permission hardening (STIG/CIS) ---
+echo "  Applying STIG/CIS file permissions..."
+
+# Config files: root:heimdall, no world access
+chmod 0640 "${ENV_FILE}"
+chown root:heimdall "${ENV_FILE}"
+
+# Runtime directories
+install -d -m 0750 -o heimdall -g heimdall /var/lib/heimdall-server
+install -d -m 0700 -o heimdall -g heimdall /var/lib/heimdall-server/backups
+install -d -m 0750 -o heimdall -g heimdall /var/log/heimdall-server
+
+# Cert directory (if exists): root:caddy, restricted
+if [[ -d "${CERT_DIR}" ]]; then
+  chmod 0750 "${CERT_DIR}"
+  chmod 0640 "${CERT_DIR}"/*.key 2>/dev/null || true
+  chmod 0644 "${CERT_DIR}"/*.crt 2>/dev/null || true
+fi
+
+# Helper scripts: root-only write
+chmod 0755 "${CONFIGURE_BIN}" "${POSTGRES_SETUP_BIN}" "${DB_SETUP_BIN}"
+
+echo "  File permissions hardened"
 
 echo ""
 echo "=== Step 6/6: Starting service ==="
