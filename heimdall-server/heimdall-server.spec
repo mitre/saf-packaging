@@ -1,6 +1,6 @@
 Name:           heimdall-server
 Version:        2.12.6
-Release:        9%{?dist}
+Release:        10%{?dist}
 Summary:        Heimdall server for security result persistence and review
 
 License:        Apache-2.0
@@ -20,7 +20,7 @@ Source11:       heimdall_server.if
 Source12:       heimdall-fapolicyd-trust.sh
 Source13:       heimdall-server.xml
 Source14:       heimdall-server.repo
-Source15:       heimdall-cli.tar.gz
+Source15:       heimdall-cli
 Source16:       heimdall-Caddyfile
 
 # JS application with native addons: disable debug/debuginfo subpackages.
@@ -67,7 +67,7 @@ Heimdall Server provides data persistence, authentication, RBAC, and API
 access for Heimdall evaluations.
 
 After installation, run:
-  sudo heimdall-server-setup
+  sudo heimdall-cli setup
 
 %prep
 %autosetup -n heimdall2-%{version}
@@ -151,16 +151,13 @@ install -m 0644 %{SOURCE14} %{buildroot}%{_sysconfdir}/yum.repos.d/%{name}.repo
 # Caddy reverse proxy template
 install -m 0644 %{SOURCE16} %{buildroot}%{_libexecdir}/%{name}/heimdall-Caddyfile
 
-# heimdall-cli admin tool (extracted from heimdall-cli.tar.gz)
-tar -xzf %{SOURCE15} -C %{_builddir}/
-install -d %{buildroot}%{_prefix}/lib/heimdall-cli/vendor
-install -m 0644 %{_builddir}/heimdall-cli/heimdall_cli.py    %{buildroot}%{_prefix}/lib/heimdall-cli/
-install -m 0644 %{_builddir}/heimdall-cli/config_schema.py   %{buildroot}%{_prefix}/lib/heimdall-cli/
-install -m 0644 %{_builddir}/heimdall-cli/vendor/__init__.py  %{buildroot}%{_prefix}/lib/heimdall-cli/vendor/
-install -m 0644 %{_builddir}/heimdall-cli/vendor/plac_core.py %{buildroot}%{_prefix}/lib/heimdall-cli/vendor/
-install -m 0755 %{_builddir}/heimdall-cli/heimdall-cli        %{buildroot}%{_bindir}/heimdall-cli
-install -d %{buildroot}%{_sysconfdir}/bash_completion.d
-install -m 0644 %{_builddir}/heimdall-cli/heimdall-cli.bash   %{buildroot}%{_sysconfdir}/bash_completion.d/heimdall-cli
+# heimdall-cli admin tool (pre-built Go static binary)
+install -m 0755 %{SOURCE15} %{buildroot}%{_bindir}/heimdall-cli
+
+# Runtime directories (owned by service user)
+install -d -m 0750 %{buildroot}/var/lib/%{name}
+install -d -m 0700 %{buildroot}/var/lib/%{name}/backups
+install -d -m 0750 %{buildroot}/var/log/%{name}
 
 ln -s %{_sysconfdir}/%{name}/backend.env \
   %{buildroot}%{_datadir}/%{name}/apps/backend/.env
@@ -196,7 +193,7 @@ if [ $1 -eq 1 ]; then
   echo " Heimdall Server installed successfully."
   echo ""
   echo " Complete setup by running:"
-  echo "   sudo heimdall-server-setup"
+  echo "   sudo heimdall-cli setup"
   echo "=========================================="
   echo ""
 elif [ $1 -eq 2 ]; then
@@ -205,7 +202,7 @@ elif [ $1 -eq 2 ]; then
   echo " Heimdall Server upgraded."
   echo ""
   echo " Run database migrations:"
-  echo "   sudo heimdall-server-db-setup"
+  echo "   sudo heimdall-cli setup --skip-tls"
   echo ""
   echo " The service will restart automatically."
   echo "=========================================="
@@ -239,12 +236,15 @@ fi
 %{_bindir}/%{name}
 %{_bindir}/%{name}-db-setup
 %{_bindir}/%{name}-setup
-%dir %{_libexecdir}/%{name}
+%attr(0755,root,root) %dir %{_libexecdir}/%{name}
 %{_libexecdir}/%{name}/configure.sh
 %{_libexecdir}/%{name}/postgres-setup.sh
-%dir %{_sysconfdir}/%{name}
+%attr(0750,root,heimdall) %dir %{_sysconfdir}/%{name}
 %attr(0640,root,heimdall) %config(noreplace) %{_sysconfdir}/%{name}/backend.env
-%dir %{_datadir}/%{name}
+%attr(0755,root,root) %dir %{_datadir}/%{name}
+%attr(0750,heimdall,heimdall) %dir /var/lib/%{name}
+%attr(0700,heimdall,heimdall) %dir /var/lib/%{name}/backups
+%attr(0750,heimdall,heimdall) %dir /var/log/%{name}
 %{_datadir}/%{name}/apps
 %{_datadir}/%{name}/dist
 %{_datadir}/%{name}/libs
@@ -254,10 +254,14 @@ fi
 %{_prefix}/lib/firewalld/services/%{name}.xml
 %config(noreplace) %{_sysconfdir}/yum.repos.d/%{name}.repo
 %{_bindir}/heimdall-cli
-%{_prefix}/lib/heimdall-cli
-%{_sysconfdir}/bash_completion.d/heimdall-cli
 
 %changelog
+* Thu Feb 27 2026 Heimdall Maintainers <saf@mitre.org> - 2.12.6-10
+- Replace Python CLI with Go static binary (heimdall-cli).
+  Single binary, no Python/vendor dependencies. FIPS-compliant bcrypt.
+  16 commands: setup, status, config, backup, restore, reset-password,
+  start, stop, restart, logs, diag, set-port, add-cert, completion.
+
 * Thu Feb 27 2026 Heimdall Maintainers <saf@mitre.org> - 2.12.6-9
 - Fix Caddy TLS for private hostnames: add "tls internal" explicitly.
   Caddy does NOT auto-detect private hostnames (.internal, .local, .lan,
