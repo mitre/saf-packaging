@@ -1,0 +1,28 @@
+# Heimdall Server reverse proxy — managed by heimdall-server-setup
+#
+# Caddy auto-provisions TLS certificates:
+#   - Internet-connected: Let's Encrypt (automatic, no config needed)
+#   - Air-gapped / IP-only: internal CA (tls internal)
+#   - BYO cert: tls /path/to/cert.pem /path/to/key.pem
+#
+# Caddy root CA (for "tls internal") is stored at:
+#   /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
+# Import this CA into client trust stores to avoid browser warnings.
+
+{
+	# Disable external ACME by default — safe for air-gapped environments.
+	# Remove this block if the server has a public DNS name and internet access
+	# to enable automatic Let's Encrypt certificates.
+	auto_https disable_external_acme
+}
+
+:443 {
+	tls internal
+
+	reverse_proxy 127.0.0.1:3000
+
+	# Access logging (optional — Heimdall also logs via journald)
+	# log {
+	#     output file /var/log/caddy/heimdall-access.log
+	# }
+}

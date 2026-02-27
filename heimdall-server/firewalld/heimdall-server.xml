@@ -2,5 +2,5 @@
 <service version="1.0">
   <short>Heimdall Server</short>
   <description>Heimdall security assessment and STIG compliance results viewer</description>
-  <port protocol="tcp" port="3000"/>
+  <port protocol="tcp" port="443"/>
 </service>

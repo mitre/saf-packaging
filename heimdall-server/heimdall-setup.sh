@@ -5,20 +5,25 @@ CONFIGURE_BIN="/usr/libexec/heimdall-server/configure.sh"
 POSTGRES_SETUP_BIN="/usr/libexec/heimdall-server/postgres-setup.sh"
 DB_SETUP_BIN="/usr/bin/heimdall-server-db-setup"
 SERVICE_NAME="heimdall-server.service"
+ENV_FILE="/etc/heimdall-server/backend.env"
+CERT_DIR="/etc/pki/heimdall-server"
+CADDYFILE_SRC="/usr/libexec/heimdall-server/heimdall-Caddyfile"
+CADDYFILE_DST="/etc/caddy/Caddyfile.d/heimdall-server.caddy"
 
 usage() {
   cat >&2 <<'EOF'
 Usage: heimdall-server-setup [OPTIONS]
 
 Complete Heimdall server post-install setup: generate configuration,
-bootstrap PostgreSQL (if local), run database migrations, and start the
-service.
+bootstrap PostgreSQL (if local), run database migrations, configure TLS
+reverse proxy, apply security policies, and start the service.
 
 Options:
   --interactive       Prompt for configuration values (default when TTY).
   --non-interactive   Accept defaults and auto-generate all secrets.
   --reconfigure       Re-run only the configuration step.
   --skip-db           Skip PostgreSQL bootstrap and database migrations.
+  --skip-tls          Skip TLS reverse proxy setup (Caddy).
   -h, --help          Show this help.
 EOF
 }
@@ -26,6 +31,7 @@ EOF
 SETUP_MODE="auto"
 RECONFIGURE_ONLY=0
 SKIP_DB=0
+SKIP_TLS=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,6 +49,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-db)
       SKIP_DB=1
+      shift
+      ;;
+    --skip-tls)
+      SKIP_TLS=1
       shift
       ;;
     -h|--help)
@@ -104,17 +114,130 @@ else
   echo "=== Steps 2-3 skipped (--skip-db) ==="
 fi
 
-PORT="$(grep -oP '^PORT=\K[0-9]+' /etc/heimdall-server/backend.env 2>/dev/null || echo 3000)"
+PORT="$(grep -oP '^PORT=\K[0-9]+' "${ENV_FILE}" 2>/dev/null || echo 3000)"
+
+# -----------------------------------------------------------------------
+# Cloud environment detection — advisory messages for external firewall
+# -----------------------------------------------------------------------
+detect_cloud() {
+  # EC2
+  if curl -sf -m 2 http://169.254.169.254/latest/meta-data/instance-id >/dev/null 2>&1; then
+    echo "ec2"
+    return
+  fi
+  # Azure
+  if curl -sf -m 2 -H "Metadata:true" "http://169.254.169.254/metadata/instance?api-version=2021-02-01" >/dev/null 2>&1; then
+    echo "azure"
+    return
+  fi
+  # GCP
+  if curl -sf -m 2 -H "Metadata-Flavor: Google" http://metadata.google.internal/ >/dev/null 2>&1; then
+    echo "gcp"
+    return
+  fi
+  echo "bare-metal"
+}
+
+print_cloud_hint() {
+  local cloud="$1"
+  case "${cloud}" in
+    ec2)
+      echo ""
+      echo "  NOTE: Detected AWS EC2 instance."
+      echo "  Ensure your Security Group allows inbound HTTPS (TCP 443)."
+      echo "  Example: aws ec2 authorize-security-group-ingress --group-id <sg-id> --protocol tcp --port 443 --cidr 0.0.0.0/0"
+      ;;
+    azure)
+      echo ""
+      echo "  NOTE: Detected Azure VM."
+      echo "  Ensure your Network Security Group (NSG) allows inbound HTTPS (TCP 443)."
+      ;;
+    gcp)
+      echo ""
+      echo "  NOTE: Detected GCP VM."
+      echo "  Ensure your VPC firewall rule allows inbound HTTPS (TCP 443)."
+      echo "  Example: gcloud compute firewall-rules create allow-heimdall-https --allow tcp:443"
+      ;;
+  esac
+}
+
+# -----------------------------------------------------------------------
+# Step 4/6: TLS reverse proxy (Caddy)
+# -----------------------------------------------------------------------
+if [[ "${SKIP_TLS}" -eq 0 ]]; then
+  echo ""
+  echo "=== Step 4/6: TLS reverse proxy ==="
+
+  if command -v caddy >/dev/null 2>&1; then
+    # Determine hostname for EXTERNAL_URL
+    HOSTNAME_GUESS="$(hostname -f 2>/dev/null || hostname)"
+    EXTERNAL_URL="$(grep -oP '^EXTERNAL_URL=\K.*' "${ENV_FILE}" 2>/dev/null | tr -d '"' || true)"
+
+    if [[ -z "${EXTERNAL_URL}" ]]; then
+      EXTERNAL_URL="https://${HOSTNAME_GUESS}"
+      # Write EXTERNAL_URL to env file
+      echo "EXTERNAL_URL=\"${EXTERNAL_URL}\"" >> "${ENV_FILE}"
+      echo "  Set EXTERNAL_URL=${EXTERNAL_URL}"
+    fi
+
+    # Install Caddyfile
+    if [[ -f "${CADDYFILE_SRC}" ]]; then
+      mkdir -p "$(dirname "${CADDYFILE_DST}")"
+      cp -f "${CADDYFILE_SRC}" "${CADDYFILE_DST}"
+
+      # If EXTERNAL_URL has a real hostname (not an IP), configure Caddy
+      # to use it as the site address for proper cert provisioning
+      EXTERNAL_HOST="$(echo "${EXTERNAL_URL}" | sed 's|https\?://||; s|:.*||; s|/.*||')"
+      if [[ -n "${EXTERNAL_HOST}" && ! "${EXTERNAL_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        # Real hostname — Caddy can get a Let's Encrypt cert if internet-connected
+        sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
+        # Remove the auto_https disable block so LE works
+        sed -i '/auto_https disable_external_acme/d' "${CADDYFILE_DST}"
+        echo "  Caddy: configured for ${EXTERNAL_HOST} (Let's Encrypt if reachable)"
+      else
+        echo "  Caddy: configured with self-signed internal CA (IP-based or air-gapped)"
+      fi
+
+      # Ensure main Caddyfile imports our config
+      CADDY_MAIN="/etc/caddy/Caddyfile"
+      if [[ -f "${CADDY_MAIN}" ]] && ! grep -q "import /etc/caddy/Caddyfile.d/" "${CADDY_MAIN}" 2>/dev/null; then
+        echo "import /etc/caddy/Caddyfile.d/*.caddy" >> "${CADDY_MAIN}"
+      fi
+
+      # Enable and start Caddy
+      systemctl enable --now caddy 2>/dev/null || true
+      systemctl reload caddy 2>/dev/null || true
+      echo "  Caddy: enabled and running"
+      echo "  Caddy internal CA root: /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+    fi
+
+    # SELinux: allow Caddy (httpd_t) to proxy to Heimdall backend
+    if command -v setsebool >/dev/null 2>&1; then
+      setsebool -P httpd_can_network_connect on 2>/dev/null || true
+      echo "  SELinux: httpd_can_network_connect enabled (Caddy → backend proxy)"
+    fi
+  else
+    echo "  Caddy not installed — skipping TLS proxy setup."
+    echo "  Install with: sudo dnf install --enablerepo=epel caddy"
+    echo "  Then re-run: sudo heimdall-server-setup"
+    echo ""
+    echo "  Alternatively, configure nginx or another reverse proxy manually."
+    echo "  The app listens on http://127.0.0.1:${PORT}"
+  fi
+else
+  echo ""
+  echo "=== Step 4/6 skipped (--skip-tls) ==="
+fi
 
 echo ""
-echo "=== Step 4/5: Security policies ==="
+echo "=== Step 5/6: Security policies ==="
 
 # --- SELinux ---
 # The policy module is loaded by RPM %post. Here we ensure the port is
 # registered and file contexts are applied. Safe to run even when SELinux
 # is disabled — semanage/restorecon just no-op.
 if command -v semanage >/dev/null 2>&1; then
-  # Always register port 3000 (idempotent — ignores "already defined" error)
+  # Register the app port (3000 for direct, or custom)
   semanage port -a -t heimdall_server_port_t -p tcp 3000 2>/dev/null || true
   if [[ "${PORT}" != "3000" ]]; then
     semanage port -a -t heimdall_server_port_t -p tcp "${PORT}" 2>/dev/null || \
@@ -122,6 +245,12 @@ if command -v semanage >/dev/null 2>&1; then
     echo "  SELinux: registered port ${PORT}"
   else
     echo "  SELinux: port 3000 registered"
+  fi
+
+  # Allow reverse proxy (httpd_t) to connect to backend
+  if command -v setsebool >/dev/null 2>&1; then
+    setsebool -P httpd_can_network_connect on 2>/dev/null || true
+    echo "  SELinux: httpd_can_network_connect enabled"
   fi
 fi
 if command -v restorecon >/dev/null 2>&1; then
@@ -132,8 +261,6 @@ if command -v restorecon >/dev/null 2>&1; then
 fi
 
 # --- fapolicyd ---
-# Register bundled Node.js binary and native addons with fapolicyd trust
-# database. Safe when fapolicyd is not installed or not running.
 FAPOLICYD_SCRIPT="/usr/libexec/heimdall-server/fapolicyd-trust.sh"
 if command -v fapolicyd-cli >/dev/null 2>&1 && [[ -x "${FAPOLICYD_SCRIPT}" ]]; then
   "${FAPOLICYD_SCRIPT}" add 2>/dev/null || true
@@ -143,25 +270,21 @@ else
 fi
 
 # --- firewalld ---
-# Enable the heimdall-server service in the default zone. Safe when
-# firewalld is not installed or not running.
+# Open HTTPS (443) for the reverse proxy — NOT 3000 (backend is localhost-only)
 if command -v firewall-cmd >/dev/null 2>&1; then
   if systemctl is-active --quiet firewalld 2>/dev/null; then
-    firewall-cmd --permanent --add-service=heimdall-server 2>/dev/null || true
-    if [[ "${PORT}" != "3000" ]]; then
-      firewall-cmd --permanent --add-port="${PORT}/tcp" 2>/dev/null || true
-    fi
+    firewall-cmd --permanent --add-service=https 2>/dev/null || true
     firewall-cmd --reload 2>/dev/null || true
-    echo "  firewalld: heimdall-server service enabled"
+    echo "  firewalld: HTTPS (443) enabled"
   else
-    echo "  firewalld: not running (skipped — run 'firewall-cmd --permanent --add-service=heimdall-server' later)"
+    echo "  firewalld: not running (skipped — run 'firewall-cmd --permanent --add-service=https' later)"
   fi
 else
   echo "  firewalld: not installed (skipped)"
 fi
 
 echo ""
-echo "=== Step 5/5: Starting service ==="
+echo "=== Step 6/6: Starting service ==="
 if command -v systemctl >/dev/null 2>&1; then
   systemctl enable --now "${SERVICE_NAME}"
   echo "Service enabled and started."
@@ -169,13 +292,32 @@ else
   echo "systemctl not found; start the service manually."
 fi
 
+# Detect cloud environment and print helpful hints
+CLOUD_ENV="$(detect_cloud)"
+
+EXTERNAL_URL="$(grep -oP '^EXTERNAL_URL=\K.*' "${ENV_FILE}" 2>/dev/null | tr -d '"' || echo "https://$(hostname)")"
+
 echo ""
 echo "=========================================="
 echo " Heimdall server is running."
 echo ""
-echo " Open: http://localhost:${PORT}"
+if command -v caddy >/dev/null 2>&1; then
+  echo " Open: ${EXTERNAL_URL}"
+  echo ""
+  echo " TLS: Caddy reverse proxy on port 443"
+  echo " Caddy CA root (for browser import):"
+  echo "   /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+else
+  echo " Open: http://localhost:${PORT}"
+  echo ""
+  echo " WARNING: No TLS reverse proxy configured."
+  echo " Install Caddy for automatic HTTPS:"
+  echo "   sudo dnf install --enablerepo=epel caddy"
+  echo "   sudo heimdall-server-setup --skip-db"
+fi
 echo ""
 echo " Useful commands:"
 echo "   systemctl status  ${SERVICE_NAME}"
 echo "   journalctl -u     ${SERVICE_NAME}"
+print_cloud_hint "${CLOUD_ENV}"
 echo "=========================================="

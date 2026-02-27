@@ -1,6 +1,6 @@
 Name:           heimdall-server
 Version:        2.12.6
-Release:        7%{?dist}
+Release:        8%{?dist}
 Summary:        Heimdall server for security result persistence and review
 
 License:        Apache-2.0
@@ -21,6 +21,7 @@ Source12:       heimdall-fapolicyd-trust.sh
 Source13:       heimdall-server.xml
 Source14:       heimdall-server.repo
 Source15:       heimdall-cli.tar.gz
+Source16:       heimdall-Caddyfile
 
 # JS application with native addons: disable debug/debuginfo subpackages.
 %global debug_package %{nil}
@@ -58,6 +59,7 @@ Requires(pre):  shadow-utils
 # database.  Recommends pulls it in by default while allowing opt-out.
 Recommends:     postgresql-server >= 13
 Recommends:     postgresql >= 13
+Recommends:     caddy
 Recommends:     firewalld-filesystem
 
 %description
@@ -145,6 +147,9 @@ install -m 0644 %{SOURCE13} %{buildroot}%{_prefix}/lib/firewalld/services/%{name
 # Yum/DNF repo file
 install -d %{buildroot}%{_sysconfdir}/yum.repos.d
 install -m 0644 %{SOURCE14} %{buildroot}%{_sysconfdir}/yum.repos.d/%{name}.repo
+
+# Caddy reverse proxy template
+install -m 0644 %{SOURCE16} %{buildroot}%{_libexecdir}/%{name}/heimdall-Caddyfile
 
 # heimdall-cli admin tool (extracted from heimdall-cli.tar.gz)
 tar -xzf %{SOURCE15} -C %{_builddir}/
@@ -245,6 +250,7 @@ fi
 %{_datadir}/%{name}/libs
 %{_datadir}/selinux/packages/%{name}.pp
 %{_libexecdir}/%{name}/fapolicyd-trust.sh
+%{_libexecdir}/%{name}/heimdall-Caddyfile
 %{_prefix}/lib/firewalld/services/%{name}.xml
 %config(noreplace) %{_sysconfdir}/yum.repos.d/%{name}.repo
 %{_bindir}/heimdall-cli
@@ -252,6 +258,14 @@ fi
 %{_sysconfdir}/bash_completion.d/heimdall-cli
 
 %changelog
+* Thu Feb 27 2026 Heimdall Maintainers <saf@mitre.org> - 2.12.6-8
+- Add Caddy TLS reverse proxy support (Recommends: caddy, Caddyfile template).
+- Setup script adds TLS/proxy step: Caddy config, EXTERNAL_URL, internal CA.
+- Add cloud environment detection (EC2/Azure/GCP) with firewall hints.
+- SELinux: enable httpd_can_network_connect for reverse proxy.
+- Firewalld: open HTTPS (443) instead of app port (3000).
+- Ship COPR repo file (enabled=0) instead of non-existent saf.mitre.org.
+
 * Wed Feb 26 2026 Heimdall Maintainers <saf@mitre.org> - 2.12.6-7
 - Fix heimdall-cli reset_password: hash via app bcryptjs, validate complexity,
   update DB directly. Passwords verified via API login.

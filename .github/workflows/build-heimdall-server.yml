@@ -79,6 +79,7 @@ jobs:
           cp "$PKG_DIR"/fapolicyd/heimdall-fapolicyd-trust.sh ~/rpmbuild/SOURCES/
           cp "$PKG_DIR"/firewalld/heimdall-server.xml    ~/rpmbuild/SOURCES/
           cp "$PKG_DIR"/heimdall-server.repo             ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-Caddyfile              ~/rpmbuild/SOURCES/
           # Bundle heimdall-cli into a tarball (preserves vendor/ subdirectory)
           tar -czf ~/rpmbuild/SOURCES/heimdall-cli.tar.gz \
             --transform='s|^cli|heimdall-cli|' \

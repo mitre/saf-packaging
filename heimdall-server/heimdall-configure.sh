@@ -69,6 +69,7 @@ JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 64)}"
 JWT_EXPIRE_TIME="${JWT_EXPIRE_TIME:-1d}"
 API_KEY_SECRET="${API_KEY_SECRET:-$(openssl rand -hex 33)}"
 NGINX_HOST="${NGINX_HOST:-localhost}"
+EXTERNAL_URL="${EXTERNAL_URL:-}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@heimdall.local}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 
@@ -123,6 +124,7 @@ if [[ "${SHOULD_PROMPT}" -eq 1 ]]; then
   prompt_with_default PORT              "Application PORT [${PORT}]: " "${PORT}"
   prompt_with_default JWT_EXPIRE_TIME   "JWT_EXPIRE_TIME [${JWT_EXPIRE_TIME}]: " "${JWT_EXPIRE_TIME}"
   prompt_with_default NGINX_HOST        "FQDN / Hostname / IP [${NGINX_HOST}]: " "${NGINX_HOST}"
+  prompt_with_default EXTERNAL_URL      "External URL (https://...) [${EXTERNAL_URL:-https://${NGINX_HOST}}]: " "${EXTERNAL_URL:-https://${NGINX_HOST}}"
   prompt_with_default ADMIN_EMAIL       "Initial admin email [${ADMIN_EMAIL}]: " "${ADMIN_EMAIL}"
 fi
 
@@ -148,6 +150,7 @@ write_key JWT_SECRET "${JWT_SECRET}"
 write_key JWT_EXPIRE_TIME "${JWT_EXPIRE_TIME}"
 write_key API_KEY_SECRET "${API_KEY_SECRET}"
 write_key NGINX_HOST "${NGINX_HOST}"
+write_key EXTERNAL_URL "${EXTERNAL_URL:-https://${NGINX_HOST}}"
 write_key ADMIN_EMAIL "${ADMIN_EMAIL}"
 write_key ADMIN_PASSWORD "${ADMIN_PASSWORD}"
 

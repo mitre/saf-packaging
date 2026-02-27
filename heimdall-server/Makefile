@@ -31,6 +31,7 @@ srpm: sources heimdall-cli-tarball
 	cp heimdall-backend.env heimdall-server.service heimdall-server.sh \
 	   heimdall-configure.sh heimdall-postgres-setup.sh heimdall-setup.sh \
 	   heimdall-db-setup.sh heimdall-server-tmpfiles.conf heimdall-server.repo \
+	   heimdall-Caddyfile \
 	   $(TOPDIR)/SOURCES/
 	rpmbuild -bs --define "_topdir $(TOPDIR)" $(TOPDIR)/SPECS/$(SPEC)
 	@echo "SRPM: $$(ls $(TOPDIR)/SRPMS/*.src.rpm)"
@@ -42,6 +43,7 @@ rpm: sources heimdall-cli-tarball
 	cp heimdall-backend.env heimdall-server.service heimdall-server.sh \
 	   heimdall-configure.sh heimdall-postgres-setup.sh heimdall-setup.sh \
 	   heimdall-db-setup.sh heimdall-server-tmpfiles.conf heimdall-server.repo \
+	   heimdall-Caddyfile \
 	   $(TOPDIR)/SOURCES/
 	rpmbuild -ba --define "_topdir $(TOPDIR)" $(TOPDIR)/SPECS/$(SPEC)
 	@echo "RPMs: $$(ls $(TOPDIR)/RPMS/*/*.rpm)"

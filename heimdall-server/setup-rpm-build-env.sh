@@ -347,6 +347,7 @@ stage_rpm_inputs() {
     heimdall-setup.sh
     heimdall-server-tmpfiles.conf
     heimdall-server.repo
+    heimdall-Caddyfile
   )
   local source_file=""
   for source_file in "${source_files[@]}"; do
