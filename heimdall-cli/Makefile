@@ -8,10 +8,13 @@ LDFLAGS  := -s -w \
 	-X $(MODULE)/internal/version.Commit=$(COMMIT) \
 	-X $(MODULE)/internal/version.Date=$(DATE)
 
-.PHONY: build build-linux-amd64 build-linux-arm64 test lint clean
+.PHONY: build build-fips build-linux-amd64 build-linux-arm64 test lint clean snapshot
 
 build:
-	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/heimdall-cli
+	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/heimdall-cli
+
+build-fips:
+	GOEXPERIMENT=boringcrypto CGO_ENABLED=1 go build -ldflags "$(LDFLAGS)" -o $(BIN)-fips ./cmd/heimdall-cli
 
 build-linux-amd64:
 	GOOS=linux GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o $(BIN)-linux-amd64 ./cmd/heimdall-cli
@@ -25,5 +28,8 @@ test:
 lint:
 	golangci-lint run ./...
 
+snapshot:
+	goreleaser release --snapshot --clean
+
 clean:
-	rm -f $(BIN) $(BIN)-linux-*
+	rm -f $(BIN) $(BIN)-fips $(BIN)-linux-* dist/

@@ -1,0 +1,59 @@
+version: 2
+
+project_name: heimdall-cli
+
+before:
+  hooks:
+    - go mod tidy
+    - go test ./...
+
+builds:
+  - id: heimdall-cli
+    main: ./cmd/heimdall-cli
+    binary: heimdall-cli
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/mitre/heimdall-cli/internal/version.Version={{.Version}}
+      - -X github.com/mitre/heimdall-cli/internal/version.Commit={{.Commit}}
+      - -X github.com/mitre/heimdall-cli/internal/version.Date={{.Date}}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: "checksums.txt"
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+nfpms:
+  - id: rpm
+    package_name: heimdall-cli
+    vendor: MITRE
+    homepage: https://github.com/mitre/heimdall2
+    maintainer: SAF Team <saf@groups.mitre.org>
+    description: Admin CLI for Heimdall Server RPM installations
+    license: Apache-2.0
+    formats:
+      - rpm
+    bindir: /usr/local/bin
+    rpm:
+      group: Applications/System
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
