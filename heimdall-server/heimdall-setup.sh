@@ -21,10 +21,29 @@ reverse proxy, apply security policies, and start the service.
 Options:
   --interactive       Prompt for configuration values (default when TTY).
   --non-interactive   Accept defaults and auto-generate all secrets.
+  --external-url URL  Set the public URL (e.g., https://heimdall.example.com).
+  --tls-cert PATH     Path to TLS certificate (PEM). Used with Caddy BYO cert.
+  --tls-key PATH      Path to TLS private key (PEM). Used with Caddy BYO cert.
   --reconfigure       Re-run only the configuration step.
   --skip-db           Skip PostgreSQL bootstrap and database migrations.
-  --skip-tls          Skip TLS reverse proxy setup (Caddy).
+  --skip-tls          Skip TLS reverse proxy setup (use when behind a load
+                      balancer or existing reverse proxy).
   -h, --help          Show this help.
+
+Deployment patterns:
+  Direct install (Caddy handles TLS):
+    sudo heimdall-server-setup --external-url https://heimdall.example.com
+
+  Behind a load balancer (LB terminates TLS):
+    sudo heimdall-server-setup --external-url https://heimdall.example.com --skip-tls
+
+  Corporate PKI certificates:
+    sudo heimdall-server-setup --external-url https://heimdall.example.com \
+      --tls-cert /etc/pki/tls/certs/heimdall.pem \
+      --tls-key /etc/pki/tls/private/heimdall.key
+
+  Air-gapped (IP only, self-signed):
+    sudo heimdall-server-setup --external-url https://10.0.1.50
 EOF
 }
 
@@ -32,6 +51,9 @@ SETUP_MODE="auto"
 RECONFIGURE_ONLY=0
 SKIP_DB=0
 SKIP_TLS=0
+EXTERNAL_URL_FLAG=""
+TLS_CERT=""
+TLS_KEY=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -55,6 +77,21 @@ while [[ $# -gt 0 ]]; do
       SKIP_TLS=1
       shift
       ;;
+    --external-url)
+      if [[ $# -lt 2 ]]; then echo "--external-url requires a URL" >&2; exit 64; fi
+      EXTERNAL_URL_FLAG="$2"
+      shift 2
+      ;;
+    --tls-cert)
+      if [[ $# -lt 2 ]]; then echo "--tls-cert requires a path" >&2; exit 64; fi
+      TLS_CERT="$2"
+      shift 2
+      ;;
+    --tls-key)
+      if [[ $# -lt 2 ]]; then echo "--tls-key requires a path" >&2; exit 64; fi
+      TLS_KEY="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -70,6 +107,22 @@ done
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Please run as root (use sudo)." >&2
   exit 1
+fi
+
+# Validate --tls-cert and --tls-key (must be provided together)
+if [[ -n "${TLS_CERT}" || -n "${TLS_KEY}" ]]; then
+  if [[ -z "${TLS_CERT}" || -z "${TLS_KEY}" ]]; then
+    echo "--tls-cert and --tls-key must be provided together." >&2
+    exit 64
+  fi
+  if [[ ! -f "${TLS_CERT}" ]]; then
+    echo "TLS certificate not found: ${TLS_CERT}" >&2
+    exit 1
+  fi
+  if [[ ! -f "${TLS_KEY}" ]]; then
+    echo "TLS key not found: ${TLS_KEY}" >&2
+    exit 1
+  fi
 fi
 
 # Determine configure mode.
@@ -92,7 +145,11 @@ case "${SETUP_MODE}" in
 esac
 
 echo "=== Step 1/6: Configuration ==="
-"${CONFIGURE_BIN}" "${CONFIGURE_FLAG}"
+CONFIGURE_ARGS=("${CONFIGURE_FLAG}")
+if [[ -n "${EXTERNAL_URL_FLAG}" ]]; then
+  CONFIGURE_ARGS+=("--external-url" "${EXTERNAL_URL_FLAG}")
+fi
+"${CONFIGURE_BIN}" "${CONFIGURE_ARGS[@]}"
 
 if [[ "${RECONFIGURE_ONLY}" -eq 1 ]]; then
   echo ""
@@ -185,12 +242,22 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
       mkdir -p "$(dirname "${CADDYFILE_DST}")"
       cp -f "${CADDYFILE_SRC}" "${CADDYFILE_DST}"
 
-      # Detect hostname vs IP for TLS strategy
+      # Determine TLS strategy based on flags and hostname type
       EXTERNAL_HOST="$(echo "${EXTERNAL_URL}" | sed 's|https\?://||; s|:.*||; s|/.*||')"
-      if [[ -n "${EXTERNAL_HOST}" && ! "${EXTERNAL_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        # Real hostname — use Caddy's internal CA or Let's Encrypt
+
+      if [[ -n "${TLS_CERT}" && -n "${TLS_KEY}" ]]; then
+        # BYO certificate from corporate PKI
         sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
-        echo "  Caddy: configured for ${EXTERNAL_HOST} (Let's Encrypt if internet reachable)"
+        sed -i "s|tls internal|tls ${TLS_CERT} ${TLS_KEY}|" "${CADDYFILE_DST}"
+        echo "  Caddy: configured with provided certificate"
+        echo "    Cert: ${TLS_CERT}"
+        echo "    Key:  ${TLS_KEY}"
+      elif [[ -n "${EXTERNAL_HOST}" && ! "${EXTERNAL_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        # Real hostname — Caddy uses Let's Encrypt (internet) or internal CA (air-gapped)
+        sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
+        echo "  Caddy: configured for ${EXTERNAL_HOST}"
+        echo "    Internet reachable → automatic Let's Encrypt certificate"
+        echo "    Air-gapped → Caddy internal CA (import root.crt into browsers)"
       else
         # IP-based — Caddy's internal CA can't issue certs for IPs.
         # Generate a self-signed cert with the IP as SAN.
@@ -207,7 +274,6 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
           chown root:caddy "${CERT_DIR}/server.key" 2>/dev/null || true
           echo "  Generated self-signed cert for ${EXTERNAL_HOST}"
         fi
-        # Point Caddy at the cert files instead of tls internal
         sed -i "s|tls internal|tls ${CERT_DIR}/server.crt ${CERT_DIR}/server.key|" "${CADDYFILE_DST}"
         echo "  Caddy: configured with self-signed cert (IP-based deployment)"
       fi
@@ -308,14 +374,20 @@ else
 fi
 
 # --- firewalld ---
-# Open HTTPS (443) for the reverse proxy — NOT 3000 (backend is localhost-only)
 if command -v firewall-cmd >/dev/null 2>&1; then
   if systemctl is-active --quiet firewalld 2>/dev/null; then
-    firewall-cmd --permanent --add-service=https 2>/dev/null || true
+    if [[ "${SKIP_TLS}" -eq 0 ]]; then
+      # Caddy handles TLS — open HTTPS (443), backend stays on localhost
+      firewall-cmd --permanent --add-service=https 2>/dev/null || true
+      echo "  firewalld: HTTPS (443) enabled"
+    else
+      # No local TLS proxy — open the app port for LB health checks / direct access
+      firewall-cmd --permanent --add-port="${PORT}/tcp" 2>/dev/null || true
+      echo "  firewalld: port ${PORT}/tcp enabled (no local TLS proxy)"
+    fi
     firewall-cmd --reload 2>/dev/null || true
-    echo "  firewalld: HTTPS (443) enabled"
   else
-    echo "  firewalld: not running (skipped — run 'firewall-cmd --permanent --add-service=https' later)"
+    echo "  firewalld: not running (skipped)"
   fi
 else
   echo "  firewalld: not installed (skipped)"
@@ -339,12 +411,21 @@ echo ""
 echo "=========================================="
 echo " Heimdall server is running."
 echo ""
-if command -v caddy >/dev/null 2>&1; then
+if [[ "${SKIP_TLS}" -eq 1 ]]; then
+  echo " Open: ${EXTERNAL_URL}"
+  echo ""
+  echo " TLS: handled externally (load balancer / reverse proxy)"
+  echo " App listening on: http://0.0.0.0:${PORT}"
+elif command -v caddy >/dev/null 2>&1; then
   echo " Open: ${EXTERNAL_URL}"
   echo ""
   echo " TLS: Caddy reverse proxy on port 443"
-  echo " Caddy CA root (for browser import):"
-  echo "   /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+  if [[ -n "${TLS_CERT}" ]]; then
+    echo " Cert: ${TLS_CERT}"
+  else
+    echo " Caddy CA root (for browser import):"
+    echo "   /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
+  fi
 else
   echo " Open: http://localhost:${PORT}"
   echo ""

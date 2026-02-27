@@ -20,31 +20,33 @@ EOF
 }
 
 MODE="non-interactive"
-case "${1:-}" in
-  "")
-    ;;
-  --interactive)
-    MODE="interactive"
-    shift
-    ;;
-  --non-interactive)
-    shift
-    ;;
-  -h|--help)
-    usage
-    exit 0
-    ;;
-  *)
-    echo "Unknown option: $1" >&2
-    usage
-    exit 64
-    ;;
-esac
+EXTERNAL_URL_OVERRIDE=""
 
-if [[ $# -gt 0 ]]; then
-  usage
-  exit 64
-fi
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --interactive)
+      MODE="interactive"
+      shift
+      ;;
+    --non-interactive)
+      shift
+      ;;
+    --external-url)
+      if [[ $# -lt 2 ]]; then echo "--external-url requires a URL" >&2; exit 64; fi
+      EXTERNAL_URL_OVERRIDE="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage
+      exit 64
+      ;;
+  esac
+done
 
 # Load previously configured values if available.
 if [[ -f "${ENV_FILE}" ]]; then
@@ -69,7 +71,7 @@ JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 64)}"
 JWT_EXPIRE_TIME="${JWT_EXPIRE_TIME:-1d}"
 API_KEY_SECRET="${API_KEY_SECRET:-$(openssl rand -hex 33)}"
 NGINX_HOST="${NGINX_HOST:-localhost}"
-EXTERNAL_URL="${EXTERNAL_URL:-}"
+EXTERNAL_URL="${EXTERNAL_URL_OVERRIDE:-${EXTERNAL_URL:-}}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@heimdall.local}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 

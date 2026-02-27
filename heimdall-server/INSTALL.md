@@ -291,6 +291,52 @@ Self-signed certs (IP-based) are stored at:
 /etc/pki/heimdall-server/server.key
 ```
 
+## Enterprise Deployment Patterns
+
+### Behind a Load Balancer (AWS ALB, F5, HAProxy)
+
+When TLS is terminated at the load balancer, the app receives plain HTTP.
+Skip Caddy and let the LB handle certificates:
+
+```bash
+sudo heimdall-server-setup \
+  --external-url https://heimdall.agency.mil \
+  --skip-tls
+```
+
+The app listens on port 3000 (configurable via `PORT` in `backend.env`).
+Point the LB target group at port 3000. The setup script opens this port
+in firewalld instead of 443.
+
+`EXTERNAL_URL` is still required — it's used for OAuth callback URLs,
+email links, and the app's security headers.
+
+### Corporate PKI Certificates
+
+If your organization issues certificates from an internal CA:
+
+```bash
+sudo heimdall-server-setup \
+  --external-url https://heimdall.agency.mil \
+  --tls-cert /etc/pki/tls/certs/heimdall.pem \
+  --tls-key /etc/pki/tls/private/heimdall.key
+```
+
+Caddy uses these certificates directly — no Let's Encrypt, no self-signed.
+When certs are renewed, reload Caddy: `sudo systemctl reload caddy`.
+
+### Behind an Existing Reverse Proxy (nginx, Apache, HAProxy)
+
+If your organization has a standard reverse proxy stack:
+
+```bash
+sudo heimdall-server-setup \
+  --external-url https://heimdall.agency.mil \
+  --skip-tls
+```
+
+Then configure your existing proxy to forward to `http://127.0.0.1:3000`.
+
 ### Alternative: nginx
 
 If you prefer nginx, run setup with `--skip-tls` and configure manually:
