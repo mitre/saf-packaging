@@ -1,0 +1,48 @@
+name: Dispatch Receiver
+
+on:
+  repository_dispatch:
+    types:
+      - upstream-release
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate payload
+        run: |
+          PACKAGE="${{ github.event.client_payload.package }}"
+          VERSION="${{ github.event.client_payload.version }}"
+          if [[ -z "$PACKAGE" || -z "$VERSION" ]]; then
+            echo "::error::Missing required fields: package and version"
+            exit 1
+          fi
+          echo "package=$PACKAGE" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Received: package=$PACKAGE version=$VERSION"
+        id: payload
+
+  build-heimdall-server:
+    needs: route
+    if: github.event.client_payload.package == 'heimdall-server'
+    uses: ./.github/workflows/build-heimdall-server.yml
+    with:
+      version: ${{ github.event.client_payload.version }}
+    secrets: inherit
+
+  # Future package workflows:
+  # build-vulcan:
+  #   needs: route
+  #   if: github.event.client_payload.package == 'vulcan'
+  #   uses: ./.github/workflows/build-vulcan.yml
+  #   with:
+  #     version: ${{ github.event.client_payload.version }}
+  #   secrets: inherit
+  #
+  # build-saf-cli:
+  #   needs: route
+  #   if: github.event.client_payload.package == 'saf-cli'
+  #   uses: ./.github/workflows/build-saf-cli.yml
+  #   with:
+  #     version: ${{ github.event.client_payload.version }}
+  #   secrets: inherit

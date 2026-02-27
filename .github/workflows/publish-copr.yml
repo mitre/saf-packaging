@@ -1,0 +1,58 @@
+name: Publish to COPR
+
+on:
+  workflow_call:
+    inputs:
+      srpm-artifact:
+        description: "Name of the artifact containing the SRPM"
+        required: true
+        type: string
+      project:
+        description: "COPR project name (e.g. @mitre/heimdall-server)"
+        required: true
+        type: string
+    secrets:
+      COPR_TOKEN:
+        required: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    container:
+      image: quay.io/centos/centos:stream9
+
+    steps:
+      - name: Install copr-cli
+        run: |
+          dnf install -y epel-release
+          dnf install -y copr-cli
+
+      - name: Configure COPR credentials
+        env:
+          COPR_TOKEN: ${{ secrets.COPR_TOKEN }}
+        run: |
+          mkdir -p ~/.config
+          echo "$COPR_TOKEN" > ~/.config/copr
+
+      - name: Download SRPM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.srpm-artifact }}
+          path: /tmp/srpms
+
+      - name: Checkout packaging repo
+        uses: actions/checkout@v4
+
+      - name: Submit to COPR
+        run: |
+          SRPM=$(find /tmp/srpms -name '*.src.rpm' | head -1)
+          if [[ -z "$SRPM" ]]; then
+            echo "::error::No SRPM found in artifact"
+            exit 1
+          fi
+          echo "Submitting $SRPM to COPR project ${{ inputs.project }}..."
+          if [[ -x scripts/copr-submit.sh ]]; then
+            bash scripts/copr-submit.sh --srpm "$SRPM" --project "${{ inputs.project }}"
+          else
+            copr-cli build "${{ inputs.project }}" "$SRPM"
+          fi

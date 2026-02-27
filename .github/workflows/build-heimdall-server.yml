@@ -1,0 +1,122 @@
+name: Build Heimdall Server RPM
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream version to build (e.g. 2.12.6)"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [el8, el9]
+        arch: [x86_64, aarch64]
+    container:
+      image: ${{ matrix.os == 'el8' && 'quay.io/centos/centos:stream8' || 'quay.io/centos/centos:stream9' }}
+
+    steps:
+      - name: Install base tools
+        run: |
+          dnf install -y dnf-plugins-core epel-release
+          dnf config-manager --set-enabled ${{ matrix.os == 'el8' && 'powertools' || 'crb' }}
+          dnf install -y \
+            gcc-c++ make git rpm-build rpmdevtools \
+            selinux-policy-devel systemd-rpm-macros \
+            python3 curl
+
+      - name: Install Node.js 22 and Yarn
+        run: |
+          curl -fsSL https://rpm.nodesource.com/setup_22.x | bash -
+          dnf install -y nodejs
+          npm install -g yarn
+
+      - name: Set up QEMU for cross-compilation
+        if: matrix.arch == 'aarch64'
+        run: |
+          dnf install -y qemu-user-static
+
+      - name: Checkout packaging repo
+        uses: actions/checkout@v4
+
+      - name: Fetch upstream source
+        run: |
+          bash scripts/fetch-source.sh \
+            --package heimdall-server \
+            --version "${{ inputs.version }}" \
+            --output-dir /tmp/sources
+
+      - name: Set up rpmbuild tree
+        run: |
+          rpmdev-setuptree
+
+          # Source tarball (fetch-source.sh names it heimdall-server-*, spec expects heimdall2-*)
+          cp /tmp/sources/heimdall-server-${{ inputs.version }}.tar.gz \
+            ~/rpmbuild/SOURCES/heimdall2-${{ inputs.version }}.tar.gz
+
+          # All auxiliary source files referenced in the spec
+          PKG_DIR=heimdall-server
+          cp "$PKG_DIR"/heimdall-server.service         ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-backend.env             ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-server.sh               ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-db-setup.sh             ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-configure.sh            ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-postgres-setup.sh       ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-setup.sh                ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-server-tmpfiles.conf    ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/selinux/heimdall_server.te       ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/selinux/heimdall_server.fc       ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/selinux/heimdall_server.if       ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/fapolicyd/heimdall-fapolicyd-trust.sh ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/firewalld/heimdall-server.xml    ~/rpmbuild/SOURCES/
+          cp "$PKG_DIR"/heimdall-server.repo             ~/rpmbuild/SOURCES/
+          # Bundle heimdall-cli into a tarball (preserves vendor/ subdirectory)
+          tar -czf ~/rpmbuild/SOURCES/heimdall-cli.tar.gz \
+            --transform='s|^cli|heimdall-cli|' \
+            -C "$PKG_DIR" \
+            cli/heimdall_cli.py cli/config_schema.py cli/heimdall-cli \
+            cli/heimdall-cli.bash cli/vendor/
+
+          # Spec file
+          cp "$PKG_DIR"/heimdall-server.spec ~/rpmbuild/SPECS/
+
+      - name: Build RPM
+        run: |
+          export NODE_ENV=production
+          # Trust system CA bundle for corporate proxies
+          if [ -f /etc/pki/tls/certs/ca-bundle.crt ]; then
+            export NODE_EXTRA_CA_CERTS=/etc/pki/tls/certs/ca-bundle.crt
+          fi
+          rpmbuild -ba \
+            --target=${{ matrix.arch }} \
+            --define "version ${{ inputs.version }}" \
+            ~/rpmbuild/SPECS/heimdall-server.spec
+
+      - name: Sign RPMs
+        if: env.GPG_PRIVATE_KEY != ''
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+        run: |
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+          echo "%_gpg_name $GPG_KEY_ID" >> ~/.rpmmacros
+          rpm --addsign ~/rpmbuild/RPMS/${{ matrix.arch }}/*.rpm
+          rpm --addsign ~/rpmbuild/SRPMS/*.rpm
+
+      - name: Upload RPM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: heimdall-server-${{ inputs.version }}-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            ~/rpmbuild/RPMS/${{ matrix.arch }}/*.rpm
+            ~/rpmbuild/SRPMS/*.rpm
+          retention-days: 30
