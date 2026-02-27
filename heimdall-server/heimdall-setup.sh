@@ -91,7 +91,7 @@ case "${SETUP_MODE}" in
     ;;
 esac
 
-echo "=== Step 1/5: Configuration ==="
+echo "=== Step 1/6: Configuration ==="
 "${CONFIGURE_BIN}" "${CONFIGURE_FLAG}"
 
 if [[ "${RECONFIGURE_ONLY}" -eq 1 ]]; then
@@ -103,11 +103,11 @@ fi
 
 if [[ "${SKIP_DB}" -eq 0 ]]; then
   echo ""
-  echo "=== Step 2/5: PostgreSQL bootstrap ==="
+  echo "=== Step 2/6: PostgreSQL bootstrap ==="
   "${POSTGRES_SETUP_BIN}"
 
   echo ""
-  echo "=== Step 3/5: Database migrations ==="
+  echo "=== Step 3/6: Database migrations ==="
   "${DB_SETUP_BIN}"
 else
   echo ""
@@ -185,17 +185,43 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
       mkdir -p "$(dirname "${CADDYFILE_DST}")"
       cp -f "${CADDYFILE_SRC}" "${CADDYFILE_DST}"
 
-      # If EXTERNAL_URL has a real hostname (not an IP), configure Caddy
-      # to use it as the site address for proper cert provisioning
+      # Detect hostname vs IP for TLS strategy
       EXTERNAL_HOST="$(echo "${EXTERNAL_URL}" | sed 's|https\?://||; s|:.*||; s|/.*||')"
       if [[ -n "${EXTERNAL_HOST}" && ! "${EXTERNAL_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        # Real hostname — Caddy can get a Let's Encrypt cert if internet-connected
+        # Real hostname — use Caddy's internal CA or Let's Encrypt
         sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
-        # Remove the auto_https disable block so LE works
-        sed -i '/auto_https disable_external_acme/d' "${CADDYFILE_DST}"
-        echo "  Caddy: configured for ${EXTERNAL_HOST} (Let's Encrypt if reachable)"
+        echo "  Caddy: configured for ${EXTERNAL_HOST} (Let's Encrypt if internet reachable)"
       else
-        echo "  Caddy: configured with self-signed internal CA (IP-based or air-gapped)"
+        # IP-based — Caddy's internal CA can't issue certs for IPs.
+        # Generate a self-signed cert with the IP as SAN.
+        mkdir -p "${CERT_DIR}"
+        if [[ ! -f "${CERT_DIR}/server.crt" ]]; then
+          openssl req -x509 -nodes -days 365 \
+            -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+            -keyout "${CERT_DIR}/server.key" \
+            -out "${CERT_DIR}/server.crt" \
+            -subj "/CN=${EXTERNAL_HOST}" \
+            -addext "subjectAltName=IP:${EXTERNAL_HOST},DNS:localhost" \
+            2>/dev/null
+          chmod 640 "${CERT_DIR}/server.key"
+          chown root:caddy "${CERT_DIR}/server.key" 2>/dev/null || true
+          echo "  Generated self-signed cert for ${EXTERNAL_HOST}"
+        fi
+        # Point Caddy at the cert files instead of tls internal
+        sed -i "s|tls internal|tls ${CERT_DIR}/server.crt ${CERT_DIR}/server.key|" "${CADDYFILE_DST}"
+        echo "  Caddy: configured with self-signed cert (IP-based deployment)"
+      fi
+
+      # Detect and warn about existing reverse proxies on 443
+      if command -v ss >/dev/null 2>&1; then
+        local existing_443
+        existing_443="$(ss -tlnp 2>/dev/null | grep ':443 ' | grep -v caddy || true)"
+        if [[ -n "${existing_443}" ]]; then
+          echo ""
+          echo "  WARNING: Another process is already listening on port 443:"
+          echo "  ${existing_443}"
+          echo "  Caddy may fail to start. Stop the other service first."
+        fi
       fi
 
       # Ensure main Caddyfile imports our config
@@ -218,8 +244,20 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
     fi
   else
     echo "  Caddy not installed — skipping TLS proxy setup."
-    echo "  Install with: sudo dnf install --enablerepo=epel caddy"
-    echo "  Then re-run: sudo heimdall-server-setup"
+    echo ""
+    # Offer to install EPEL + Caddy
+    if command -v dnf >/dev/null 2>&1; then
+      if [[ ! -f /etc/yum.repos.d/epel.repo ]]; then
+        echo "  EPEL repository not found. Install EPEL and Caddy with:"
+        local el_ver
+        el_ver="$(rpm -E '%{?rhel}' 2>/dev/null || echo 9)"
+        echo "    sudo dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-${el_ver}.noarch.rpm"
+        echo "    sudo dnf install -y caddy"
+      else
+        echo "  Install Caddy with: sudo dnf install -y caddy"
+      fi
+    fi
+    echo "  Then re-run: sudo heimdall-server-setup --skip-db"
     echo ""
     echo "  Alternatively, configure nginx or another reverse proxy manually."
     echo "  The app listens on http://127.0.0.1:${PORT}"

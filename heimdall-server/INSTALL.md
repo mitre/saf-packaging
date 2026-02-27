@@ -75,20 +75,28 @@ After install, run the setup command:
 sudo heimdall-server-setup
 ```
 
-This runs five steps:
+This runs six steps:
 
 1. **Configuration** — generates `/etc/heimdall-server/backend.env` with
-   database credentials, JWT secrets, and API key secrets. Missing values
-   are auto-generated securely.
+   database credentials, JWT secrets, API key secrets, and EXTERNAL_URL.
+   Missing values are auto-generated securely.
 2. **PostgreSQL bootstrap** — initializes the database cluster, starts
    PostgreSQL, creates the database role with SCRAM-SHA-256 authentication.
    Skipped automatically if `DATABASE_HOST` is not localhost.
 3. **Database migrations** — creates the database, runs all schema
    migrations, and seeds the initial admin user.
-4. **Security policies** — registers the Heimdall port with SELinux, adds
-   bundled binaries to fapolicyd trust, enables the firewalld service.
-   Each subsystem is skipped if its tools are not installed.
-5. **Service start** — enables and starts `heimdall-server.service`.
+4. **TLS reverse proxy** — configures Caddy as an HTTPS reverse proxy on
+   port 443, proxying to the backend on localhost:3000. For hostname-based
+   deployments, Caddy can auto-provision Let's Encrypt certificates. For
+   IP-based or air-gapped deployments, a self-signed certificate is
+   generated automatically. Skipped if Caddy is not installed.
+5. **Security policies** — registers the Heimdall port with SELinux, sets
+   `httpd_can_network_connect` for the reverse proxy, adds bundled binaries
+   to fapolicyd trust, and opens HTTPS (443) in firewalld. Each subsystem
+   is skipped if its tools are not installed.
+6. **Service start** — enables and starts `heimdall-server.service`.
+   Detects cloud environments (EC2, Azure, GCP) and prints helpful
+   firewall hints.
 
 ### Setup Options
 
@@ -104,6 +112,9 @@ sudo heimdall-server-setup --reconfigure
 
 # Skip database steps (for remote database setups)
 sudo heimdall-server-setup --skip-db
+
+# Skip TLS proxy setup (if you manage your own reverse proxy)
+sudo heimdall-server-setup --skip-tls
 ```
 
 ### Remote Database
@@ -132,7 +143,8 @@ New administrator password is: <random-password>
 
 **Change this password on first login.**
 
-Access Heimdall at `http://<your-host>:3000`.
+Access Heimdall at `https://<your-host>` (if Caddy is configured) or
+`http://localhost:3000` (direct, no TLS).
 
 ## Logging
 
@@ -214,6 +226,7 @@ project root, or run `heimdall-cli config list`.
 | `JWT_SECRET` | (auto-generated) | JWT signing key |
 | `JWT_EXPIRE_TIME` | `1d` | JWT token lifetime |
 | `API_KEY_SECRET` | (auto-generated) | API key signing secret |
+| `EXTERNAL_URL` | `https://<hostname>` | Public URL (required for HTTPS and OAuth) |
 | `NGINX_HOST` | `localhost` | Public hostname / FQDN |
 | `ADMIN_EMAIL` | `admin@heimdall.local` | Initial admin email |
 
@@ -233,18 +246,54 @@ Then:
 sudo systemctl restart heimdall-server
 ```
 
-## Firewall
+## TLS Reverse Proxy (Caddy)
 
-If `firewalld` is running, open the port:
+Heimdall requires HTTPS in production (the app's security headers enforce it).
+The setup script configures [Caddy](https://caddyserver.com) as a TLS reverse
+proxy on port 443, proxying to the Node.js backend on localhost:3000.
 
+### Installing Caddy
+
+Caddy is in EPEL:
 ```bash
-sudo firewall-cmd --permanent --add-port=3000/tcp
-sudo firewall-cmd --reload
+# EL8
+sudo dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-8.noarch.rpm
+sudo dnf install -y caddy
+
+# EL9
+sudo dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm
+sudo dnf install -y caddy
 ```
 
-## Reverse Proxy (nginx)
+Then re-run setup to configure TLS:
+```bash
+sudo heimdall-server-setup --skip-db
+```
 
-For production deployments behind nginx with TLS:
+### TLS Certificate Strategies
+
+| Scenario | What happens |
+|---|---|
+| **Hostname with internet** | Caddy auto-provisions Let's Encrypt certs |
+| **Hostname, air-gapped** | Caddy uses its internal CA (`tls internal`) |
+| **IP address** | Setup generates a self-signed cert with IP SAN |
+| **BYO cert** | Edit Caddyfile: `tls /path/to/cert.pem /path/to/key.pem` |
+
+Caddy's internal CA root cert is at:
+```
+/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
+```
+Import this into client trust stores to avoid browser warnings.
+
+Self-signed certs (IP-based) are stored at:
+```
+/etc/pki/heimdall-server/server.crt
+/etc/pki/heimdall-server/server.key
+```
+
+### Alternative: nginx
+
+If you prefer nginx, run setup with `--skip-tls` and configure manually:
 
 ```nginx
 server {
@@ -264,8 +313,32 @@ server {
 }
 ```
 
-Set `NGINX_HOST` and `EXTERNAL_URL` in `backend.env` to match your public
-hostname. `EXTERNAL_URL` is required for OAuth/OIDC callback URLs to work.
+Enable the SELinux boolean for proxy connections:
+```bash
+sudo setsebool -P httpd_can_network_connect on
+```
+
+Set `EXTERNAL_URL` in `backend.env` to match your public hostname.
+`EXTERNAL_URL` is required for OAuth/OIDC callback URLs to work.
+
+## Firewall
+
+The setup script opens HTTPS (443) in firewalld automatically when Caddy
+is configured. For manual setup:
+
+```bash
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --reload
+```
+
+The backend (port 3000) should NOT be exposed — it listens on localhost
+only when a reverse proxy is in front.
+
+### Cloud Environments
+
+The setup script detects AWS EC2, Azure, and GCP VMs and prints hints
+about opening external firewall ports (Security Groups, NSGs, VPC rules).
+These cannot be configured from inside the VM.
 
 ## Single Sign-On (SSO) and External Authentication
 

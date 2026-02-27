@@ -35,7 +35,8 @@ start happen when you run `heimdall-server-setup`.
 | `heimdall-configure.sh` | Generate backend.env with secrets |
 | `heimdall-postgres-setup.sh` | Local PostgreSQL init/start/role setup (PG 13–18) |
 | `heimdall-setup.sh` | Main post-install command (`/usr/bin/heimdall-server-setup`) |
-| `heimdall-server.repo` | Yum/DNF repo file for saf.mitre.org/rpms/ |
+| `heimdall-server.repo` | COPR yum/DNF repo file (disabled by default) |
+| `heimdall-Caddyfile` | Caddy TLS reverse proxy template |
 | `setup-rpm-build-env.sh` | Build environment setup + rpmbuild helper |
 | `selinux/` | SELinux policy module (`.te`, `.fc`, `.if`) |
 | `fapolicyd/` | fapolicyd trust registration script |
@@ -102,13 +103,14 @@ After `dnf install`, run:
 sudo heimdall-server-setup
 ```
 
-This runs five steps:
+This runs six steps:
 
 1. **Configure** — generates `/etc/heimdall-server/backend.env` with secrets
 2. **PostgreSQL bootstrap** — init, start, create role (skipped for remote DB)
 3. **Database migrations** — create DB, run migrations and seeds
-4. **Security policies** — SELinux port registration, fapolicyd trust, firewalld service
-5. **Start service** — `systemctl enable --now heimdall-server`
+4. **TLS reverse proxy** — configures Caddy on port 443 (Let's Encrypt or self-signed)
+5. **Security policies** — SELinux, fapolicyd, firewalld (opens HTTPS 443)
+6. **Start service** — `systemctl enable --now heimdall-server`, cloud detection hints
 
 ### Options
 
@@ -117,6 +119,7 @@ sudo heimdall-server-setup --interactive       # Prompt for all values (default 
 sudo heimdall-server-setup --non-interactive   # Accept defaults, auto-generate secrets
 sudo heimdall-server-setup --reconfigure       # Re-run configuration only
 sudo heimdall-server-setup --skip-db           # Skip PostgreSQL and migrations
+sudo heimdall-server-setup --skip-tls          # Skip Caddy TLS proxy setup
 ```
 
 ### Remote Database
@@ -144,6 +147,8 @@ System-packaged PostgreSQL is also supported as a fallback.
 | `/usr/share/selinux/packages/heimdall-server.pp` | SELinux policy module |
 | `/usr/lib/firewalld/services/heimdall-server.xml` | firewalld service definition |
 | `/usr/libexec/heimdall-server/fapolicyd-trust.sh` | fapolicyd trust registration |
+| `/usr/libexec/heimdall-server/heimdall-Caddyfile` | Caddy reverse proxy template |
+| `/etc/pki/heimdall-server/` | TLS certificates (generated at setup) |
 | `/usr/lib/heimdall-cli/` | CLI application and config schema |
 | `/var/lib/heimdall-server/` | State directory |
 | `/var/log/heimdall-server/` | Log directory |

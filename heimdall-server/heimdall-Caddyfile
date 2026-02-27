@@ -9,14 +9,9 @@
 #   /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
 # Import this CA into client trust stores to avoid browser warnings.
 
-{
-	# Disable external ACME by default — safe for air-gapped environments.
-	# Remove this block if the server has a public DNS name and internet access
-	# to enable automatic Let's Encrypt certificates.
-	auto_https disable_external_acme
-}
-
 :443 {
+	# Use Caddy's internal CA — generates self-signed certs automatically.
+	# For Let's Encrypt, replace ":443" above with your domain name.
 	tls internal
 
 	reverse_proxy 127.0.0.1:3000
