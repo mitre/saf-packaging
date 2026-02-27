@@ -11,37 +11,47 @@ import (
 
 // RestoreRunner implements the restore command.
 type RestoreRunner struct {
-	Exec   ExecRunner
-	Env    EnvManager
-	FS     FileSystem
-	Out    io.Writer
-	ErrOut io.Writer
+	Exec      ExecRunner
+	Env       EnvManager
+	FS        FileSystem
+	Out       io.Writer
+	ErrOut    io.Writer
+	CheckRoot func() error
 }
 
 // NewRestoreCmd creates the "restore" command.
-func NewRestoreCmd() *cobra.Command {
+func NewRestoreCmd(runner *RestoreRunner) *cobra.Command {
+	if runner == nil {
+		runner = &RestoreRunner{
+			Exec:      &RealExecRunner{},
+			Env:       NewFileEnvManager(),
+			FS:        &RealFileSystem{},
+			CheckRoot: requireRoot,
+		}
+	}
 	return &cobra.Command{
 		Use:   "restore <archive.tar.gz>",
 		Short: "Restore database and configuration from a backup archive",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if os.Geteuid() != 0 {
-				return fmt.Errorf("this command must be run as root")
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-			r := &RestoreRunner{
-				Exec:   &RealExecRunner{},
-				Env:    NewFileEnvManager(),
-				FS:     &RealFileSystem{},
-				Out:    cmd.OutOrStdout(),
-				ErrOut: cmd.ErrOrStderr(),
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
 			}
-			return r.Run(args[0])
+			return runner.Run(args[0])
 		},
 	}
 }
 
 // Run performs the restore from a .tar.gz archive.
 func (r *RestoreRunner) Run(archive string) error {
+	if r.CheckRoot != nil {
+		if err := r.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	if !r.FS.Exists(archive) {
 		return fmt.Errorf("file not found: %s", archive)
 	}

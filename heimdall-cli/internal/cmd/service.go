@@ -12,14 +12,20 @@ import (
 
 // ServiceRunner holds dependencies for service commands.
 type ServiceRunner struct {
-	Systemd SystemdRunner
-	Exec    ExecRunner
-	Env     EnvManager
-	Out     io.Writer
-	ErrOut  io.Writer
+	Systemd   SystemdRunner
+	Exec      ExecRunner
+	Env       EnvManager
+	Out       io.Writer
+	ErrOut    io.Writer
+	CheckRoot func() error
 }
 
 func (s *ServiceRunner) Start() error {
+	if s.CheckRoot != nil {
+		if err := s.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	if err := s.Systemd.Start(ServiceName); err != nil {
 		return fmt.Errorf("failed to start service: %w", err)
 	}
@@ -28,6 +34,11 @@ func (s *ServiceRunner) Start() error {
 }
 
 func (s *ServiceRunner) Stop() error {
+	if s.CheckRoot != nil {
+		if err := s.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	if err := s.Systemd.Stop(ServiceName); err != nil {
 		return fmt.Errorf("failed to stop service: %w", err)
 	}
@@ -36,6 +47,11 @@ func (s *ServiceRunner) Stop() error {
 }
 
 func (s *ServiceRunner) Restart() error {
+	if s.CheckRoot != nil {
+		if err := s.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	if err := s.Systemd.Restart(ServiceName); err != nil {
 		return fmt.Errorf("failed to restart service: %w", err)
 	}
@@ -166,60 +182,82 @@ func requireRoot() error {
 
 func newDefaultServiceRunner(out, errOut io.Writer) *ServiceRunner {
 	return &ServiceRunner{
-		Systemd: &RealSystemdRunner{},
-		Exec:    &RealExecRunner{},
-		Env:     NewFileEnvManager(),
-		Out:     out,
-		ErrOut:  errOut,
+		Systemd:   &RealSystemdRunner{},
+		Exec:      &RealExecRunner{},
+		Env:       NewFileEnvManager(),
+		Out:       out,
+		ErrOut:    errOut,
+		CheckRoot: requireRoot,
 	}
 }
 
 // RealSystemdRunner is declared in real_impls.go
 
 // NewStartCmd creates the start command.
-func NewStartCmd() *cobra.Command {
+func NewStartCmd(runner *ServiceRunner) *cobra.Command {
+	if runner == nil {
+		runner = newDefaultServiceRunner(nil, nil)
+	}
 	return &cobra.Command{
 		Use:   "start",
 		Short: "Start the Heimdall server service",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireRoot(); err != nil {
-				return err
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-			return newDefaultServiceRunner(cmd.OutOrStdout(), cmd.ErrOrStderr()).Start()
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
+			}
+			return runner.Start()
 		},
 	}
 }
 
 // NewStopCmd creates the stop command.
-func NewStopCmd() *cobra.Command {
+func NewStopCmd(runner *ServiceRunner) *cobra.Command {
+	if runner == nil {
+		runner = newDefaultServiceRunner(nil, nil)
+	}
 	return &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the Heimdall server service",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireRoot(); err != nil {
-				return err
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-			return newDefaultServiceRunner(cmd.OutOrStdout(), cmd.ErrOrStderr()).Stop()
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
+			}
+			return runner.Stop()
 		},
 	}
 }
 
 // NewRestartCmd creates the restart command.
-func NewRestartCmd() *cobra.Command {
+func NewRestartCmd(runner *ServiceRunner) *cobra.Command {
+	if runner == nil {
+		runner = newDefaultServiceRunner(nil, nil)
+	}
 	return &cobra.Command{
 		Use:   "restart",
 		Short: "Restart the Heimdall server service",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireRoot(); err != nil {
-				return err
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-			return newDefaultServiceRunner(cmd.OutOrStdout(), cmd.ErrOrStderr()).Restart()
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
+			}
+			return runner.Restart()
 		},
 	}
 }
 
 // NewLogsCmd creates the logs command.
-func NewLogsCmd() *cobra.Command {
+func NewLogsCmd(runner *ServiceRunner) *cobra.Command {
+	if runner == nil {
+		runner = newDefaultServiceRunner(nil, nil)
+	}
 	var lines int
 	var follow bool
 
@@ -227,7 +265,12 @@ func NewLogsCmd() *cobra.Command {
 		Use:   "logs",
 		Short: "View Heimdall server logs",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runner := newDefaultServiceRunner(cmd.OutOrStdout(), cmd.ErrOrStderr())
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
+			}
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
+			}
 			return runner.Logs(lines, follow)
 		},
 	}
@@ -238,12 +281,20 @@ func NewLogsCmd() *cobra.Command {
 }
 
 // NewDiagCmd creates the diag command.
-func NewDiagCmd() *cobra.Command {
+func NewDiagCmd(runner *ServiceRunner) *cobra.Command {
+	if runner == nil {
+		runner = newDefaultServiceRunner(nil, nil)
+	}
 	return &cobra.Command{
 		Use:   "diag",
 		Short: "Full diagnostic dump for troubleshooting",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			runner := newDefaultServiceRunner(cmd.OutOrStdout(), cmd.ErrOrStderr())
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
+			}
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
+			}
 			return runner.Diag()
 		},
 	}

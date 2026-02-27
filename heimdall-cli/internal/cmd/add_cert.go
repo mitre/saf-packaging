@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -11,14 +10,20 @@ import (
 
 // AddCertRunner holds dependencies for the add-cert command.
 type AddCertRunner struct {
-	Exec ExecRunner
-	Env  EnvManager
-	FS   FileSystem
-	Out  io.Writer
+	Exec      ExecRunner
+	Env       EnvManager
+	FS        FileSystem
+	Out       io.Writer
+	CheckRoot func() error
 }
 
 // Run executes the add-cert logic.
 func (r *AddCertRunner) Run(certPath string) error {
+	if r.CheckRoot != nil {
+		if err := r.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	if !r.FS.Exists(certPath) {
 		return fmt.Errorf("file not found: %s", certPath)
 	}
@@ -55,21 +60,22 @@ func (r *AddCertRunner) Run(certPath string) error {
 }
 
 // NewAddCertCmd creates the add-cert command.
-func NewAddCertCmd() *cobra.Command {
+func NewAddCertCmd(runner *AddCertRunner) *cobra.Command {
+	if runner == nil {
+		runner = &AddCertRunner{
+			Exec:      &RealExecRunner{},
+			Env:       NewFileEnvManager(),
+			FS:        &RealFileSystem{},
+			CheckRoot: requireRoot,
+		}
+	}
 	return &cobra.Command{
 		Use:   "add-cert <cert-path>",
 		Short: "Add an organizational CA certificate to the system trust store",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if os.Geteuid() != 0 {
-				return fmt.Errorf("this command requires root — use sudo")
-			}
-
-			runner := &AddCertRunner{
-				Exec: &RealExecRunner{},
-				Env:  NewFileEnvManager(),
-				FS:   &RealFileSystem{},
-				Out:  cmd.OutOrStdout(),
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
 			return runner.Run(args[0])
 		},

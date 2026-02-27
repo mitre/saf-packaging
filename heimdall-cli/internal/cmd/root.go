@@ -48,17 +48,17 @@ func NewRootCmd() *cobra.Command {
 	// Register all subcommands
 	root.AddCommand(NewSetupCmd(nil))
 	root.AddCommand(NewStatusCmd(nil))
-	root.AddCommand(NewConfigCmd())
-	root.AddCommand(NewBackupCmd())
-	root.AddCommand(NewRestoreCmd())
-	root.AddCommand(NewResetPasswordCmd())
-	root.AddCommand(NewStartCmd())
-	root.AddCommand(NewStopCmd())
-	root.AddCommand(NewRestartCmd())
-	root.AddCommand(NewLogsCmd())
-	root.AddCommand(NewDiagCmd())
-	root.AddCommand(NewSetPortCmd())
-	root.AddCommand(NewAddCertCmd())
+	root.AddCommand(NewConfigCmd(nil))
+	root.AddCommand(NewBackupCmd(nil))
+	root.AddCommand(NewRestoreCmd(nil))
+	root.AddCommand(NewResetPasswordCmd(nil))
+	root.AddCommand(NewStartCmd(nil))
+	root.AddCommand(NewStopCmd(nil))
+	root.AddCommand(NewRestartCmd(nil))
+	root.AddCommand(NewLogsCmd(nil))
+	root.AddCommand(NewDiagCmd(nil))
+	root.AddCommand(NewSetPortCmd(nil))
+	root.AddCommand(NewAddCertCmd(nil))
 
 	return root
 }

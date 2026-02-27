@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -12,32 +11,37 @@ import (
 
 // BackupRunner implements the backup command.
 type BackupRunner struct {
-	Exec   ExecRunner
-	Env    EnvManager
-	FS     FileSystem
-	Out    io.Writer
-	ErrOut io.Writer
+	Exec       ExecRunner
+	Env        EnvManager
+	FS         FileSystem
+	Out        io.Writer
+	ErrOut     io.Writer
+	CheckRoot  func() error
 }
 
 // NewBackupCmd creates the "backup" command.
-func NewBackupCmd() *cobra.Command {
+func NewBackupCmd(runner *BackupRunner) *cobra.Command {
+	if runner == nil {
+		runner = &BackupRunner{
+			Exec:      &RealExecRunner{},
+			Env:       NewFileEnvManager(),
+			FS:        &RealFileSystem{},
+			CheckRoot: requireRoot,
+		}
+	}
 	var outputDir string
 
 	cmd := &cobra.Command{
 		Use:   "backup",
 		Short: "Backup database and configuration to a timestamped archive",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if os.Geteuid() != 0 {
-				return fmt.Errorf("this command must be run as root")
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-			r := &BackupRunner{
-				Exec:   &RealExecRunner{},
-				Env:    NewFileEnvManager(),
-				FS:     &RealFileSystem{},
-				Out:    cmd.OutOrStdout(),
-				ErrOut: cmd.ErrOrStderr(),
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
 			}
-			return r.Run(outputDir)
+			return runner.Run(outputDir)
 		},
 	}
 
@@ -47,6 +51,11 @@ func NewBackupCmd() *cobra.Command {
 
 // Run performs the backup.
 func (r *BackupRunner) Run(outputDir string) error {
+	if r.CheckRoot != nil {
+		if err := r.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	env, err := r.Env.ReadEnv()
 	if err != nil {
 		return fmt.Errorf("failed to read env: %w", err)

@@ -3,79 +3,84 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
-	"sort"
 
 	"github.com/spf13/cobra"
 )
 
 // ConfigRunner implements the config get/set/list subcommands.
 type ConfigRunner struct {
-	Env    EnvManager
-	Out    io.Writer
-	ErrOut io.Writer
+	Env       EnvManager
+	Out       io.Writer
+	ErrOut    io.Writer
+	CheckRoot func() error
 }
 
 // NewConfigCmd creates the "config" command with get/set/list subcommands.
-func NewConfigCmd() *cobra.Command {
+func NewConfigCmd(runner *ConfigRunner) *cobra.Command {
+	if runner == nil {
+		runner = &ConfigRunner{
+			Env:       NewFileEnvManager(),
+			CheckRoot: requireRoot,
+		}
+	}
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "View or modify backend.env configuration",
 	}
 
-	cmd.AddCommand(newConfigListCmd())
-	cmd.AddCommand(newConfigGetCmd())
-	cmd.AddCommand(newConfigSetCmd())
+	cmd.AddCommand(newConfigListCmd(runner))
+	cmd.AddCommand(newConfigGetCmd(runner))
+	cmd.AddCommand(newConfigSetCmd(runner))
 
 	return cmd
 }
 
-func newConfigListCmd() *cobra.Command {
+func newConfigListCmd(runner *ConfigRunner) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "Show all known config keys grouped by category",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			r := &ConfigRunner{
-				Env:    NewFileEnvManager(),
-				Out:    cmd.OutOrStdout(),
-				ErrOut: cmd.ErrOrStderr(),
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-			return r.List()
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
+			}
+			return runner.List()
 		},
 	}
 }
 
-func newConfigGetCmd() *cobra.Command {
+func newConfigGetCmd(runner *ConfigRunner) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <key>",
 		Short: "Show the value of a config key",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			r := &ConfigRunner{
-				Env:    NewFileEnvManager(),
-				Out:    cmd.OutOrStdout(),
-				ErrOut: cmd.ErrOrStderr(),
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-			return r.Get(args[0])
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
+			}
+			return runner.Get(args[0])
 		},
 	}
 }
 
-func newConfigSetCmd() *cobra.Command {
+func newConfigSetCmd(runner *ConfigRunner) *cobra.Command {
 	return &cobra.Command{
 		Use:   "set <key> <value>",
 		Short: "Set a config key (requires root)",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if os.Geteuid() != 0 {
-				return fmt.Errorf("this command must be run as root")
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-			r := &ConfigRunner{
-				Env:    NewFileEnvManager(),
-				Out:    cmd.OutOrStdout(),
-				ErrOut: cmd.ErrOrStderr(),
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
 			}
-			return r.Set(args[0], args[1])
+			return runner.Set(args[0], args[1])
 		},
 	}
 }
@@ -132,6 +137,11 @@ func (r *ConfigRunner) Get(key string) error {
 
 // Set updates a config key after validation.
 func (r *ConfigRunner) Set(key, value string) error {
+	if r.CheckRoot != nil {
+		if err := r.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	if err := ValidateValue(key, value); err != nil {
 		return err
 	}
@@ -149,23 +159,3 @@ func (r *ConfigRunner) Set(key, value string) error {
 	return nil
 }
 
-// listFallback shows raw env file with secrets masked (used when schema unavailable).
-func (r *ConfigRunner) listFallback() error {
-	env, err := r.Env.ReadEnv()
-	if err != nil {
-		return err
-	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		v := env[k]
-		if IsSecret(k) {
-			v = MaskSecret(v)
-		}
-		fmt.Fprintf(r.Out, "%s=%s\n", k, v)
-	}
-	return nil
-}

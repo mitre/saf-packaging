@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 
 	"github.com/spf13/cobra"
@@ -11,15 +10,21 @@ import (
 
 // SetPortRunner holds dependencies for the set-port command.
 type SetPortRunner struct {
-	Exec    ExecRunner
-	Env     EnvManager
-	Systemd SystemdRunner
-	Out     io.Writer
-	ErrOut  io.Writer
+	Exec      ExecRunner
+	Env       EnvManager
+	Systemd   SystemdRunner
+	Out       io.Writer
+	ErrOut    io.Writer
+	CheckRoot func() error
 }
 
 // Run executes the set-port logic.
 func (r *SetPortRunner) Run(portStr string) error {
+	if r.CheckRoot != nil {
+		if err := r.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	p, err := strconv.Atoi(portStr)
 	if err != nil || p < 1 || p > 65535 {
 		return fmt.Errorf("port must be 1-65535")
@@ -61,22 +66,25 @@ func (r *SetPortRunner) Run(portStr string) error {
 }
 
 // NewSetPortCmd creates the set-port command.
-func NewSetPortCmd() *cobra.Command {
+func NewSetPortCmd(runner *SetPortRunner) *cobra.Command {
+	if runner == nil {
+		runner = &SetPortRunner{
+			Exec:      &RealExecRunner{},
+			Env:       NewFileEnvManager(),
+			Systemd:   &RealSystemdRunner{},
+			CheckRoot: requireRoot,
+		}
+	}
 	return &cobra.Command{
 		Use:   "set-port <port>",
 		Short: "Change the listen port (updates config, SELinux, firewalld)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if os.Geteuid() != 0 {
-				return fmt.Errorf("this command requires root — use sudo")
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
 			}
-
-			runner := &SetPortRunner{
-				Exec:    &RealExecRunner{},
-				Env:     NewFileEnvManager(),
-				Systemd: &RealSystemdRunner{},
-				Out:     cmd.OutOrStdout(),
-				ErrOut:  cmd.ErrOrStderr(),
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
 			}
 			return runner.Run(args[0])
 		},

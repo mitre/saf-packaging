@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -11,15 +10,21 @@ import (
 
 // ResetPasswordRunner holds dependencies for the reset-password command.
 type ResetPasswordRunner struct {
-	Exec   ExecRunner
-	Env    EnvManager
-	Hasher PasswordHasher
-	Out    io.Writer
-	ErrOut io.Writer
+	Exec      ExecRunner
+	Env       EnvManager
+	Hasher    PasswordHasher
+	Out       io.Writer
+	ErrOut    io.Writer
+	CheckRoot func() error
 }
 
 // Run executes the reset-password logic.
 func (r *ResetPasswordRunner) Run(email, password string) error {
+	if r.CheckRoot != nil {
+		if err := r.CheckRoot(); err != nil {
+			return err
+		}
+	}
 	env, err := r.Env.ReadEnv()
 	if err != nil {
 		return fmt.Errorf("failed to read env: %w", err)
@@ -98,7 +103,15 @@ func (r *ResetPasswordRunner) Run(email, password string) error {
 }
 
 // NewResetPasswordCmd creates the reset-password cobra command.
-func NewResetPasswordCmd() *cobra.Command {
+func NewResetPasswordCmd(runner *ResetPasswordRunner) *cobra.Command {
+	if runner == nil {
+		runner = &ResetPasswordRunner{
+			Exec:      &RealExecRunner{},
+			Env:       NewFileEnvManager(),
+			Hasher:    &BcryptHasher{Cost: 14},
+			CheckRoot: requireRoot,
+		}
+	}
 	var password string
 
 	cmd := &cobra.Command{
@@ -106,8 +119,11 @@ func NewResetPasswordCmd() *cobra.Command {
 		Short: "Reset a user's password",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if os.Geteuid() != 0 {
-				return fmt.Errorf("this command requires root — use sudo")
+			if runner.Out == nil {
+				runner.Out = cmd.OutOrStdout()
+			}
+			if runner.ErrOut == nil {
+				runner.ErrOut = cmd.ErrOrStderr()
 			}
 
 			email := "admin@heimdall.local"
@@ -115,13 +131,6 @@ func NewResetPasswordCmd() *cobra.Command {
 				email = args[0]
 			}
 
-			runner := &ResetPasswordRunner{
-				Exec:   &RealExecRunner{},
-				Env:    NewFileEnvManager(),
-				Hasher: &BcryptHasher{Cost: 14},
-				Out:    cmd.OutOrStdout(),
-				ErrOut: cmd.ErrOrStderr(),
-			}
 			return runner.Run(email, password)
 		},
 	}

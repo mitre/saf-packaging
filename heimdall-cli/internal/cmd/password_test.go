@@ -86,3 +86,49 @@ func searchSubstr(s, sub string) bool {
 	}
 	return false
 }
+
+// --- BcryptHasher tests ---
+
+func TestBcryptHasher_Hash_ProducesValidOutput(t *testing.T) {
+	h := BcryptHasher{Cost: 10} // lower cost for faster tests
+	hash, err := h.Hash("testPassword123!")
+	require.NoError(t, err)
+	assert.True(t, len(hash) > 0, "hash should not be empty")
+	// bcrypt hashes start with $2a$ or $2b$
+	assert.True(t, hash[:4] == "$2a$" || hash[:4] == "$2b$", "hash should start with $2a$ or $2b$, got: %s", hash[:4])
+}
+
+func TestBcryptHasher_Hash_Cost14(t *testing.T) {
+	h := BcryptHasher{Cost: 14}
+	hash, err := h.Hash("aB1!cD2@eF3#gH4$")
+	require.NoError(t, err)
+	// Cost 14 is encoded as "14" in the hash: $2a$14$...
+	assert.Contains(t, hash, "$14$", "hash should encode cost 14")
+}
+
+func TestBcryptHasher_Verify_CorrectPassword(t *testing.T) {
+	h := BcryptHasher{Cost: 10}
+	password := "correctHorse!Battery1"
+	hash, err := h.Hash(password)
+	require.NoError(t, err)
+
+	ok, err := h.Verify(password, hash)
+	require.NoError(t, err)
+	assert.True(t, ok, "should verify correct password")
+}
+
+func TestBcryptHasher_Verify_WrongPassword(t *testing.T) {
+	h := BcryptHasher{Cost: 10}
+	hash, err := h.Hash("correctPassword1!")
+	require.NoError(t, err)
+
+	ok, err := h.Verify("wrongPassword1!", hash)
+	require.NoError(t, err)
+	assert.False(t, ok, "should reject wrong password")
+}
+
+func TestBcryptHasher_Verify_InvalidHash(t *testing.T) {
+	h := BcryptHasher{Cost: 10}
+	_, err := h.Verify("anything", "not-a-valid-hash")
+	assert.Error(t, err, "should return error for invalid hash")
+}
