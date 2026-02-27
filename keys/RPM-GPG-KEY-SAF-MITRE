@@ -1,0 +1,12 @@
+# PLACEHOLDER - Replace with actual GPG public key
+#
+# Generate the SAF MITRE signing key:
+#   gpg --full-generate-key
+#   - RSA 4096
+#   - Name: SAF MITRE <saf@mitre.org>
+#   - No expiration (or 3 years)
+#
+# Export public key:
+#   gpg --armor --export saf@mitre.org > keys/RPM-GPG-KEY-SAF-MITRE
+#
+# Store private key as GitHub secret GPG_PRIVATE_KEY

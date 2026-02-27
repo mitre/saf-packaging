@@ -1,0 +1,10 @@
+[saf-mitre]
+name=MITRE SAF Tools for Enterprise Linux $releasever - $basearch
+baseurl=https://download.copr.fedorainfracloud.org/results/@mitre/saf/epel-$releasever-$basearch/
+type=rpm-md
+skip_if_unavailable=True
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-SAF-MITRE
+repo_gpgcheck=0
+enabled=1
+enabled_metadata=1
