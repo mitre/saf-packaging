@@ -8,7 +8,7 @@ LDFLAGS  := -s -w \
 	-X $(MODULE)/internal/version.Commit=$(COMMIT) \
 	-X $(MODULE)/internal/version.Date=$(DATE)
 
-.PHONY: build build-fips build-linux-amd64 build-linux-arm64 test lint clean snapshot
+.PHONY: build build-fips build-linux-amd64 build-linux-arm64 test test-functional test-e2e test-all lint clean snapshot
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/heimdall-cli
@@ -24,6 +24,14 @@ build-linux-arm64:
 
 test:
 	go test ./...
+
+test-functional:
+	go test -tags functional -v ./internal/cmd/
+
+test-e2e:
+	E2E_VM=$(or $(VM),oracle) go test -tags e2e -v -run TestE2E ./internal/cmd/
+
+test-all: test test-functional
 
 lint:
 	golangci-lint run ./...
