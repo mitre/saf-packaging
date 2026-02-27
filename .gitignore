@@ -38,10 +38,6 @@ profiles/generated/
 
 # Go binaries
 heimdall-cli/heimdall-cli
-heimdall-cli/heimdall-cli-linux-*
-heimdall-cli/heimdall-cli-darwin-*
-heimdall-cli/heimdall-cli-windows-*
-heimdall-cli/heimdall-cli-fips
 
 # Dolt database files (added by bd init)
 .dolt/
