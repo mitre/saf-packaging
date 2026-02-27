@@ -41,7 +41,13 @@ type SetupRunner struct {
 // runner is used (for production); tests inject a pre-configured runner.
 func NewSetupCmd(runner *SetupRunner) *cobra.Command {
 	if runner == nil {
-		runner = &SetupRunner{}
+		runner = &SetupRunner{
+			Exec:    &RealExecRunner{},
+			Systemd: &RealSystemdRunner{},
+			Env:     NewFileEnvManager(),
+			FS:      &RealFileSystem{},
+			DB:      &RealDBConnector{},
+		}
 	}
 
 	cmd := &cobra.Command{

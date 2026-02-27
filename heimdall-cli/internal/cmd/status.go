@@ -21,7 +21,13 @@ type StatusRunner struct {
 // NewStatusCmd creates the status cobra command.
 func NewStatusCmd(runner *StatusRunner) *cobra.Command {
 	if runner == nil {
-		runner = &StatusRunner{}
+		runner = &StatusRunner{
+			Exec:    &RealExecRunner{},
+			Systemd: &RealSystemdRunner{},
+			Env:     NewFileEnvManager(),
+			FS:      &RealFileSystem{},
+			DB:      &RealDBConnector{},
+		}
 	}
 
 	cmd := &cobra.Command{

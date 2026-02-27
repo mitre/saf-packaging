@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -88,6 +90,42 @@ func (r *RealFileSystem) RemoveAll(path string) error { return os.RemoveAll(path
 func (r *RealFileSystem) Exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// RealDBConnector implements DBConnector using psql.
+type RealDBConnector struct{}
+
+func (r *RealDBConnector) TestConnection(host string, port int, user, password, dbName string) error {
+	env := map[string]string{"PGPASSWORD": password}
+	c := exec.Command("psql", "-h", host, "-p", strconv.Itoa(port), "-U", user, "-d", dbName, "-c", "SELECT 1")
+	c.Env = os.Environ()
+	for k, v := range env {
+		c.Env = append(c.Env, k+"="+v)
+	}
+	out, err := c.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("connection failed: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (r *RealDBConnector) TableCount(host string, port int, user, password, dbName string) (int, error) {
+	env := map[string]string{"PGPASSWORD": password}
+	c := exec.Command("psql", "-h", host, "-p", strconv.Itoa(port), "-U", user, "-d", dbName,
+		"-t", "-A", "-c", "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")
+	c.Env = os.Environ()
+	for k, v := range env {
+		c.Env = append(c.Env, k+"="+v)
+	}
+	out, err := c.CombinedOutput()
+	if err != nil {
+		return 0, fmt.Errorf("query failed: %s", strings.TrimSpace(string(out)))
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, fmt.Errorf("unexpected output: %s", string(out))
+	}
+	return count, nil
 }
 
 // envDefault returns the value of key from env map, or fallback if not present/empty.
