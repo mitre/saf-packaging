@@ -153,7 +153,6 @@ System-packaged PostgreSQL is also supported as a fallback.
 | `/var/lib/heimdall-server/` | State directory |
 | `/var/log/heimdall-server/` | Log directory |
 
-For the complete environment variable reference, see
-[`ENVIRONMENT_VARIABLES.md`](../../ENVIRONMENT_VARIABLES.md) in the project root.
+For the complete environment variable reference, run `heimdall-cli config list`.
 
 For the full installation guide, see [`INSTALL.md`](INSTALL.md).

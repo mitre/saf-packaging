@@ -63,7 +63,7 @@ sudo dnf install -y ~/rpmbuild/RPMS/$(uname -m)/heimdall-server-*.rpm
 ```
 
 You will need Node.js 22 (NodeSource), Yarn, and a C++ compiler
-installed. See [`packaging/rpm/setup-rpm-build-env.sh`](setup-rpm-build-env.sh)
+installed. See [`setup-rpm-build-env.sh`](setup-rpm-build-env.sh)
 for the full dependency list, or run it with `--skip-deps` if you already
 have everything.
 
@@ -209,9 +209,8 @@ All configuration is in `/etc/heimdall-server/backend.env`. This file is
 owned by `root:heimdall` with mode `0640` (not world-readable since it
 contains secrets).
 
-For the complete list of all 75 environment variables, see
-[`ENVIRONMENT_VARIABLES.md`](../../ENVIRONMENT_VARIABLES.md) in the
-project root, or run `heimdall-cli config list`.
+For the complete list of environment variables, run `heimdall-cli config list`
+or see the [Heimdall2 repository](https://github.com/mitre/heimdall2).
 
 ### Key Settings
 
@@ -226,7 +225,7 @@ project root, or run `heimdall-cli config list`.
 | `JWT_SECRET` | (auto-generated) | JWT signing key |
 | `JWT_EXPIRE_TIME` | `1d` | JWT token lifetime |
 | `API_KEY_SECRET` | (auto-generated) | API key signing secret |
-| `EXTERNAL_URL` | `https://<hostname>` | Public URL (required for HTTPS and OAuth) |
+| `EXTERNAL_URL` | `https://${NGINX_HOST}` | Public URL (required for HTTPS and OAuth) |
 | `NGINX_HOST` | `localhost` | Public hostname / FQDN |
 | `ADMIN_EMAIL` | `admin@heimdall.local` | Initial admin email |
 
@@ -377,8 +376,8 @@ sudo firewall-cmd --permanent --add-service=https
 sudo firewall-cmd --reload
 ```
 
-The backend (port 3000) should NOT be exposed — it listens on localhost
-only when a reverse proxy is in front.
+When using a reverse proxy, avoid exposing port 3000 directly — restrict
+access via firewalld or security groups so only the proxy reaches it.
 
 ### Cloud Environments
 
@@ -701,6 +700,12 @@ curl -X PUT http://localhost:3000/users/<user-id> \
 
 ## Upgrading
 
+Back up before upgrading:
+```bash
+sudo heimdall-cli backup /root
+```
+
+Then upgrade:
 ```bash
 sudo dnf upgrade -y ./heimdall-server-<new-version>.rpm
 sudo heimdall-server-db-setup    # Run new migrations

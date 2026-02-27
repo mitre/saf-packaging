@@ -253,8 +253,11 @@ if [[ "${SKIP_TLS}" -eq 0 ]]; then
         echo "    Cert: ${TLS_CERT}"
         echo "    Key:  ${TLS_KEY}"
       elif [[ -n "${EXTERNAL_HOST}" && ! "${EXTERNAL_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        # Real hostname — Caddy uses Let's Encrypt (internet) or internal CA (air-gapped)
+        # Real hostname — remove "tls internal" so Caddy uses its default behavior:
+        #   Internet reachable → automatic Let's Encrypt via ACME
+        #   No internet → falls back to internal CA automatically
         sed -i "s|^:443 {|${EXTERNAL_HOST} {|" "${CADDYFILE_DST}"
+        sed -i '/tls internal/d' "${CADDYFILE_DST}"
         echo "  Caddy: configured for ${EXTERNAL_HOST}"
         echo "    Internet reachable → automatic Let's Encrypt certificate"
         echo "    Air-gapped → Caddy internal CA (import root.crt into browsers)"
