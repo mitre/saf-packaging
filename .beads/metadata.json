@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "server",
+  "dolt_database": "saf_packaging",
+  "project_id": "118cf807-958b-461e-a2e0-d144816c89f5"
+}
